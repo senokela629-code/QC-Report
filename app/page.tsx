@@ -4,7 +4,7 @@ import { useSession, signIn, signOut } from "next-auth/react";
 import { useState, useEffect } from "react";
 import { 
   Shield, ShieldCheck, Upload, LogOut, UserCheck, Eye, Plus, Trash2, Edit, CheckCircle, 
-  XCircle, FileText, Calendar, Package, ArrowRight, Settings, Image as ImageIcon, Camera, X, Info
+  XCircle, FileText, Calendar, Package, ArrowRight, Settings, Image as ImageIcon, Camera, X, Info, Moon, Sun
 } from "lucide-react";
 
 interface QCItem {
@@ -55,7 +55,8 @@ export default function Home() {
   const [newNgReasonInput, setNewNgReasonInput] = useState("");
 
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  const [isLegendOpen, setIsLegendOpen] = useState(true);
+  const [isLegendOpen, setIsLegendOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "soft">("light");
 
   useEffect(() => {
     fetchProjects();
@@ -310,28 +311,61 @@ export default function Home() {
       body: JSON.stringify({ jobs, ngReasons }),
     });
   };
+  
+  const isSoft = theme === "soft";
+  const cardBg = isSoft ? "bg-[#222834] border-slate-700 text-slate-100" : "bg-white border-slate-200 text-slate-900";
+  const subBg = isSoft ? "bg-[#1a1f2c] border-slate-700/60" : "bg-slate-50/50 border-slate-100";
+  const textColor = isSoft ? "text-slate-100" : "text-slate-900";
+  const mutedText = isSoft ? "text-slate-400" : "text-slate-500";
 
   return (
-    <main className="min-h-screen bg-slate-50 flex flex-col">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-xs">
+    <main className={`min-h-screen flex flex-col transition-colors duration-200 ${isSoft ? "bg-[#181c24] text-slate-100" : "bg-slate-50 text-slate-900"}`}>
+      <header className={`sticky top-0 z-40 transition-colors duration-200 ${
+        theme === "soft" 
+          ? "bg-[#222834] border-b border-slate-700 text-slate-100" 
+          : "bg-white border-b border-slate-200 text-slate-900 shadow-xs"
+      }`}>
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="bg-indigo-600 text-white p-2 rounded-xl flex items-center justify-center shadow-sm">
               <ShieldCheck size={22} className="stroke-[2.5]" />
             </div>
             <div>
-              <span className="font-extrabold text-lg text-slate-900 tracking-tight">GR-QC Report</span>
-              <span className="hidden sm:inline-block ml-2 text-xs bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded font-medium">
+              <span className={`font-extrabold text-lg tracking-tight ${theme === "soft" ? "text-slate-100" : "text-slate-900"}`}>
+                GR-QC Report
+              </span>
+              <span className={`hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded font-medium ${
+                theme === "soft" ? "bg-indigo-950 text-indigo-300 border border-indigo-800" : "bg-indigo-50 text-indigo-600"
+              }`}>
                 QC Documentation
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Tombol Switch Tema (Soft / Light Mode) */}
+            <button
+              type="button"
+              onClick={() => setTheme(theme === "light" ? "soft" : "light")}
+              className={`p-2 rounded-xl border transition flex items-center justify-center gap-1.5 text-xs font-bold shadow-2xs ${
+                theme === "soft"
+                  ? "bg-[#2a3245] border-slate-600 text-amber-400 hover:bg-[#323b52]"
+                  : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+              }`}
+              title="Ubah Tema Tampilan"
+            >
+              {theme === "soft" ? <Moon size={16} /> : <Sun size={16} />}
+              <span className="hidden sm:inline">{theme === "soft" ? "Soft Mode" : "Light Mode"}</span>
+            </button>
+
             {(userRole === "admin" || userRole === "super_admin") && (
               <button
                 onClick={() => setIsSettingOpen(true)}
-                className="flex items-center gap-1.5 text-slate-600 hover:text-indigo-600 px-3 py-2 rounded-lg border border-slate-200 hover:border-indigo-200 transition text-sm font-medium"
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg border transition text-sm font-medium ${
+                  theme === "soft"
+                    ? "bg-[#2a3245] border-slate-600 text-slate-200 hover:border-indigo-400 hover:text-indigo-300"
+                    : "bg-white border-slate-200 text-slate-600 hover:border-indigo-200 hover:text-indigo-600"
+                }`}
                 title="Setting List Job"
               >
                 <Settings size={18} />
@@ -340,7 +374,7 @@ export default function Home() {
             )}
 
             {status === "loading" ? (
-              <div className="text-sm text-slate-400">Memuat...</div>
+              <div className={`text-sm ${theme === "soft" ? "text-slate-400" : "text-slate-400"}`}>Memuat...</div>
             ) : !session ? (
               <button
                 onClick={() => signIn("google")}
@@ -352,14 +386,20 @@ export default function Home() {
             ) : (
               <div className="flex items-center gap-3">
                 <div className="text-right hidden sm:block">
-                  <div className="text-sm font-bold text-slate-800">{session.user?.name}</div>
-                  <div className="text-xs text-indigo-600 font-semibold uppercase tracking-wider">
+                  <div className={`text-sm font-bold ${theme === "soft" ? "text-slate-200" : "text-slate-800"}`}>
+                    {session.user?.name}
+                  </div>
+                  <div className="text-xs text-indigo-400 font-semibold uppercase tracking-wider">
                     Role: {userRole}
                   </div>
                 </div>
                 <button
                   onClick={() => signOut()}
-                  className="flex items-center gap-1 text-slate-600 hover:text-red-600 px-3 py-2 rounded-xl border border-slate-200 hover:border-red-200 transition text-sm font-medium"
+                  className={`flex items-center gap-1 px-3 py-2 rounded-xl border transition text-sm font-medium ${
+                    theme === "soft"
+                      ? "bg-[#2a3245] border-slate-600 text-slate-200 hover:border-red-400 hover:text-red-400"
+                      : "bg-white border-slate-200 text-slate-600 hover:border-red-200 hover:text-red-600"
+                  }`}
                   title="Keluar"
                 >
                   <LogOut size={16} />
@@ -394,19 +434,21 @@ export default function Home() {
           )}
         </div>
 
-        {/* Card Panduan / Legenda (Dropdown & Kategori Rapi) */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-6 shadow-xs space-y-4">
+        {/* Card Panduan / Legenda */}
+        <div className={`border rounded-2xl p-4 mb-6 shadow-xs space-y-4 transition-colors duration-200 ${cardBg}`}>
           <div 
             onClick={() => setIsLegendOpen(!isLegendOpen)}
             className="flex items-center justify-between cursor-pointer select-none"
           >
-            <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
-              <Info className="text-indigo-600" size={18} />
-              <span>Keterangan</span>
+            <div className={`flex items-center gap-2 font-bold text-sm ${isSoft ? "text-slate-100" : "text-slate-800"}`}>
+              <Info className="text-indigo-500" size={18} />
+              <span>Keterangan Status, Alasan QC & Model Type</span>
             </div>
             <button 
               type="button" 
-              className="text-xs font-semibold text-slate-500 hover:text-indigo-600 flex items-center gap-1.5 transition bg-slate-100 hover:bg-slate-200/70 px-3 py-1.5 rounded-xl"
+              className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition ${
+                isSoft ? "bg-[#2a3245] text-slate-300 hover:bg-[#323b52]" : "bg-slate-100 text-slate-500 hover:bg-slate-200/70"
+              }`}
             >
               <span>{isLegendOpen ? "Sembunyikan" : "Tampilkan"}</span>
               <span className={`transform transition-transform duration-200 ${isLegendOpen ? "rotate-180" : ""}`}>▼</span>
@@ -484,12 +526,12 @@ export default function Home() {
           )}
         </div>
 
-        <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-            <Package className="text-indigo-600" size={20} />
-            Daftar Project QC ({projects.length})
+        <div className="flex items-center justify-between mb-4">
+          <h2 className={`text-lg font-extrabold flex items-center gap-2 ${textColor}`}>
+            <Package className="text-indigo-500" size={20} />
+            <span>Daftar Project QC (1)</span>
           </h2>
-          <span className="text-xs font-medium text-slate-500 bg-slate-200/60 px-3 py-1 rounded-full">
+          <span className={`text-xs px-3 py-1 rounded-full font-medium ${isSoft ? "bg-[#222834] text-slate-300 border border-slate-700" : "bg-slate-200 text-slate-600"}`}>
             Klik card untuk melihat detail
           </span>
         </div>
@@ -519,14 +561,15 @@ export default function Home() {
                 <div
                   key={proj.projectId}
                   onClick={() => setSelectedProject(proj)}
-                  className="bg-white rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-lg transition cursor-pointer overflow-hidden flex flex-col group relative"
+                  className={`rounded-2xl border hover:border-indigo-400 hover:shadow-lg transition cursor-pointer overflow-hidden flex flex-col group relative ${cardBg}`}
                 >
-                  <div className="p-5 border-b border-slate-100 flex items-start justify-between">
+                  {/* Header Card Project */}
+                  <div className={`p-5 border-b flex items-start justify-between ${isSoft ? "border-slate-700/60" : "border-slate-100"}`}>
                     <div>
-                      <h3 className="font-extrabold text-slate-900 text-lg group-hover:text-indigo-600 transition">
+                      <h3 className={`font-extrabold text-lg group-hover:text-indigo-400 transition ${isSoft ? "text-slate-100" : "text-slate-900"}`}>
                         {proj.title}
                       </h3>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
+                      <div className={`flex items-center gap-1.5 text-xs mt-1 ${isSoft ? "text-slate-400" : "text-slate-500"}`}>
                         <Calendar size={14} />
                         {new Date(proj.date).toLocaleDateString("id-ID", { dateStyle: "medium" })}
                       </div>
@@ -534,17 +577,18 @@ export default function Home() {
                     <span
                       className={`text-xs px-2.5 py-1 rounded-full font-bold ${
                         proj.status === "Done Payment"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-800"
+                          ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
+                          : "bg-amber-950 text-amber-300 border border-amber-800"
                       }`}
                     >
                       {proj.status}
                     </span>
                   </div>
 
-                  <div className="p-4 bg-slate-50/50 grid grid-cols-4 gap-2">
+                  {/* Preview Foto Grid */}
+                  <div className={`p-4 grid grid-cols-4 gap-2 ${isSoft ? "bg-[#1a1f2c]/60" : "bg-slate-50/50"}`}>
                     {proj.items.slice(0, 4).map((item, idx) => (
-                      <div key={idx} className="aspect-square bg-slate-200 rounded-lg overflow-hidden relative border border-slate-200">
+                      <div key={idx} className={`aspect-square rounded-lg overflow-hidden relative border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-200"}`}>
                         {item.photo ? (
                           <img src={item.photo} alt={`QC ${item.id}`} className="w-full h-full object-cover" />
                         ) : (
@@ -552,13 +596,13 @@ export default function Home() {
                             <ImageIcon size={16} />
                           </div>
                         )}
-                        <span className="absolute bottom-0.5 right-0.5 bg-black/60 text-white text-[9px] px-1 rounded">
+                        <span className="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] px-1 rounded">
                           #{item.id}
                         </span>
                       </div>
                     ))}
                     {proj.items.length > 4 && (
-                      <div className="aspect-square bg-slate-200 rounded-lg flex items-center justify-center text-xs font-bold text-slate-600">
+                      <div className={`aspect-square rounded-lg flex items-center justify-center text-xs font-bold ${isSoft ? "bg-slate-800 text-slate-300 border border-slate-700" : "bg-slate-200 text-slate-600"}`}>
                         +{proj.items.length - 4}
                       </div>
                     )}
@@ -568,30 +612,30 @@ export default function Home() {
                     <div className="space-y-3 mb-4">
                       {/* Grid Ringkasan Total, Good, Not Good */}
                       <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="bg-slate-100 p-2 rounded-xl">
-                          <div className="text-[10px] uppercase font-bold text-slate-500">Total</div>
-                          <div className="text-base font-black text-slate-800">{proj.totalPcs} Pcs</div>
+                        <div className={`p-2 rounded-xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+                          <div className={`text-[10px] uppercase font-bold ${isSoft ? "text-slate-400" : "text-slate-500"}`}>Total</div>
+                          <div className={`text-base font-black ${isSoft ? "text-slate-100" : "text-slate-800"}`}>{proj.totalPcs} Pcs</div>
                         </div>
-                        <div className="bg-emerald-50 p-2 rounded-xl">
-                          <div className="text-[10px] uppercase font-bold text-emerald-600">Good</div>
-                          <div className="text-base font-black text-emerald-700">{proj.summaryGood}</div>
+                        <div className={`p-2 rounded-xl border ${isSoft ? "bg-emerald-950/40 border-emerald-900/50" : "bg-emerald-50 border-emerald-100"}`}>
+                          <div className="text-[10px] uppercase font-bold text-emerald-500">Good</div>
+                          <div className="text-base font-black text-emerald-400">{proj.summaryGood}</div>
                         </div>
-                        <div className="bg-rose-50 p-2 rounded-xl">
-                          <div className="text-[10px] uppercase font-bold text-rose-600">Not Good</div>
-                          <div className="text-base font-black text-rose-700">{proj.summaryNG}</div>
+                        <div className={`p-2 rounded-xl border ${isSoft ? "bg-rose-950/40 border-rose-900/50" : "bg-rose-50 border-rose-100"}`}>
+                          <div className="text-[10px] uppercase font-bold text-rose-500">Not Good</div>
+                          <div className="text-base font-black text-rose-400">{proj.summaryNG}</div>
                         </div>
                       </div>
 
                       {/* Rekapitulasi Job */}
-                      <div className="bg-indigo-50/50 border border-indigo-100 p-2.5 rounded-xl">
-                        <div className="text-[10px] uppercase font-bold text-indigo-600 mb-1.5">Rekap Job:</div>
+                      <div className={`border p-2.5 rounded-xl ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-indigo-50/50 border-indigo-100"}`}>
+                        <div className={`text-[10px] uppercase font-bold mb-1.5 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>Rekap Job:</div>
                         {Object.keys(jobCounts).length === 0 ? (
-                          <div className="text-xs text-slate-400">-</div>
+                          <div className={`text-xs ${isSoft ? "text-slate-400" : "text-slate-400"}`}>-</div>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {Object.entries(jobCounts).map(([jobName, count]) => (
-                              <span key={jobName} className="text-[10px] bg-white border border-indigo-200 text-indigo-900 font-semibold px-2 py-0.5 rounded-md shadow-2xs">
-                                {jobName} : <strong className="text-indigo-600">{count}</strong>
+                              <span key={jobName} className={`text-[10px] border font-semibold px-2 py-0.5 rounded-md shadow-2xs ${isSoft ? "bg-[#222834] border-slate-700 text-slate-200" : "bg-white border-indigo-200 text-indigo-900"}`}>
+                                {jobName} : <strong className={isSoft ? "text-indigo-400" : "text-indigo-600"}>{count}</strong>
                               </span>
                             ))}
                           </div>
@@ -599,14 +643,14 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                      <span className="text-xs text-indigo-600 font-bold group-hover:underline flex items-center gap-1">
+                    <div className={`flex items-center justify-between pt-2 border-t ${isSoft ? "border-slate-700/60" : "border-slate-100"}`}>
+                      <span className={`text-xs font-bold group-hover:underline flex items-center gap-1 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>
                         Lihat Detail QC <ArrowRight size={14} />
                       </span>
                       {(userRole === "admin" || userRole === "super_admin") && (
                         <button
                           onClick={(e) => handleOpenEditProject(proj, e)}
-                          className="text-slate-500 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-slate-100 transition"
+                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800" : "text-slate-500 hover:text-indigo-600 hover:bg-slate-100"}`}
                           title="Edit Project"
                         >
                           <Edit size={16} />
@@ -909,28 +953,35 @@ export default function Home() {
 
       {selectedProject && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+          <div className={`rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto border ${cardBg}`}>
+            
+            {/* Header Modal Detail */}
+            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
               <div>
                 <h3 className="font-extrabold text-lg">{selectedProject.title}</h3>
-                <span className="text-xs text-slate-400">
+                <span className={`text-xs ${isSoft ? "text-slate-400" : "text-slate-300"}`}>
                   Dibuat oleh: {selectedProject.createdBy} &bull; {new Date(selectedProject.date).toLocaleDateString("id-ID", { dateStyle: "long" })}
                 </span>
               </div>
               <button
                 onClick={() => setSelectedProject(null)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+                className={`p-1 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-400 hover:text-white"}`}
               >
                 <X size={20} />
               </button>
             </div>
 
+            {/* Body Modal */}
             <div className="p-6 overflow-y-auto space-y-6 flex-1">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+              
+              {/* Status Project & Resi */}
+              <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
                 <div>
-                  <span className="text-xs text-slate-500 block mb-1 font-semibold">Status Project:</span>
+                  <span className={`text-xs block mb-1 font-semibold ${isSoft ? "text-slate-400" : "text-slate-500"}`}>Status Project:</span>
                   <span className={`text-sm font-extrabold px-3 py-1 rounded-full inline-block ${
-                    selectedProject.status === "Done Payment" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                    selectedProject.status === "Done Payment" 
+                      ? (isSoft ? "bg-emerald-950 text-emerald-300 border border-emerald-800" : "bg-emerald-100 text-emerald-800") 
+                      : (isSoft ? "bg-amber-950 text-amber-300 border border-amber-800" : "bg-amber-100 text-amber-800")
                   }`}>
                     {selectedProject.status}
                   </span>
@@ -938,28 +989,30 @@ export default function Home() {
 
                 {selectedProject.receiptPhoto && (
                   <div>
-                    <span className="text-xs text-slate-500 block mb-1 font-semibold">Foto Resi (Kualitas Asli):</span>
-                    <a href={selectedProject.receiptPhoto} target="_blank" rel="noreferrer" className="block w-24 h-16 rounded-lg overflow-hidden border border-slate-300 hover:opacity-90 transition">
+                    <span className={`text-xs block mb-1 font-semibold ${isSoft ? "text-slate-400" : "text-slate-500"}`}>Foto Resi (Kualitas Asli):</span>
+                    <a href={selectedProject.receiptPhoto} target="_blank" rel="noreferrer" className={`block w-24 h-16 rounded-lg overflow-hidden border hover:opacity-90 transition ${isSoft ? "border-slate-700" : "border-slate-300"}`}>
                       <img src={selectedProject.receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
                     </a>
                   </div>
                 )}
               </div>
 
+              {/* Daftar Item QC */}
               <div className="space-y-4">
-                <h4 className="font-bold text-slate-800 text-sm">Daftar Item QC ({selectedProject.items.length} Pcs)</h4>
+                <h4 className={`font-bold text-sm ${textColor}`}>Daftar Item QC ({selectedProject.items.length} Pcs)</h4>
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {selectedProject.items.map((item, idx) => (
-                    <div key={idx} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start shadow-2xs">
+                    <div key={idx} className={`border rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                      
                       {/* Foto Item */}
-                      <div className="w-full sm:w-28 h-28 bg-slate-200 rounded-xl overflow-hidden relative shrink-0 border border-slate-300">
+                      <div className={`w-full sm:w-28 h-28 rounded-xl overflow-hidden relative shrink-0 border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-300"}`}>
                         {item.photo ? (
                           <img src={item.photo} alt={`Item ${item.id}`} className="w-full h-full object-cover" />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">No Photo</div>
+                          <div className={`w-full h-full flex items-center justify-center text-xs ${mutedText}`}>No Photo</div>
                         )}
-                        <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
+                        <span className="absolute bottom-1 left-1 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
                           #{item.id}
                         </span>
                       </div>
@@ -967,48 +1020,51 @@ export default function Home() {
                       {/* Informasi Detail Item */}
                       <div className="flex-1 space-y-2 w-full">
                         <div className="flex items-center justify-between">
-                          <h4 className="font-bold text-slate-900 text-sm">Item #{item.id}</h4>
+                          <h4 className={`font-bold text-sm ${textColor}`}>Item #{item.id}</h4>
                           
-                          {/* Status Good/Not Good & Badge Khusus RETURN di bawahnya */}
+                          {/* Status Good/Not Good & Badge RETURN */}
                           <div className="flex flex-col items-end gap-1.5">
                             <span className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
-                              item.optionQC === "Good" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                              item.optionQC === "Good" 
+                                ? (isSoft ? "bg-emerald-950 text-emerald-300 border border-emerald-800" : "bg-emerald-100 text-emerald-800") 
+                                : (isSoft ? "bg-rose-950 text-rose-300 border border-rose-800" : "bg-rose-100 text-rose-800")
                             }`}>
                               {item.optionQC === "Good" ? <CheckCircle size={12} /> : <XCircle size={12} />}
                               {item.optionQC}
                             </span>
 
-                            {/* Badge Khusus untuk Job RETURN */}
                             {item.jobs && item.jobs.includes("RETURN") && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 shadow-2xs">
+                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                isSoft ? "bg-purple-950 text-purple-300 border border-purple-800" : "bg-purple-100 text-purple-800 border border-purple-200"
+                              }`}>
                                 RETURN
                               </span>
                             )}
                           </div>
                         </div>
 
-                        {/* Badge Type (Ungu untuk AE, Amber untuk BA) */}
+                        {/* Badge Type */}
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                             item.typeItem === "BA" 
-                              ? "bg-amber-50 text-amber-800 border-amber-200" 
-                              : "bg-indigo-50 text-indigo-700 border-indigo-100"
+                              ? (isSoft ? "bg-amber-950/60 text-amber-300 border-amber-800" : "bg-amber-50 text-amber-800 border-amber-200") 
+                              : (isSoft ? "bg-indigo-950/60 text-indigo-300 border-indigo-800" : "bg-indigo-50 text-indigo-700 border-indigo-100")
                           }`}>
                             Type: {item.typeItem || "AE"}
                           </span>
                         </div>
 
-                        {/* Daftar Job Lainnya (RETURN disaring karena sudah ada badge khusus) */}
-                        <div className="text-xs text-slate-700">
-                          <strong className="text-slate-900">Job:</strong>{" "}
+                        {/* Daftar Job */}
+                        <div className={`text-xs ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
+                          <strong className={textColor}>Job:</strong>{" "}
                           {item.jobs && item.jobs.filter(j => j !== "RETURN").length > 0 
                             ? item.jobs.filter(j => j !== "RETURN").join(", ") 
-                            : (item.jobs?.length === 1 && item.jobs.includes("RETURN") ? "-" : "-")}
+                            : "-"}
                         </div>
 
-                        {/* Alasan Not Good (Jika ada) */}
+                        {/* Alasan Not Good */}
                         {item.optionQC === "Not Good" && item.ngReasons && Object.keys(item.ngReasons).length > 0 && (
-                          <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 p-2 rounded-xl">
+                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-rose-300 bg-rose-950/50 border-rose-900/60" : "text-rose-700 bg-rose-50 border-rose-200"}`}>
                             <strong className="font-bold">Alasan Not Good:</strong>{" "}
                             {Object.entries(item.ngReasons)
                               .filter(([_, val]) => val)
@@ -1017,16 +1073,16 @@ export default function Home() {
                           </div>
                         )}
 
-                        {/* Komponen Kurang Universal (Jika ada) */}
+                        {/* Komponen Kurang */}
                         {item.kurangKomponen && (
-                          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-2 rounded-xl">
+                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-amber-300 bg-amber-950/50 border-amber-900/60" : "text-amber-800 bg-amber-50 border-amber-200"}`}>
                             <strong className="font-bold">Komponen Kurang:</strong> {item.kurangKomponenDetail || "Ya"}
                           </div>
                         )}
 
-                        {/* Catatan / Note (Jika ada) */}
+                        {/* Catatan / Note */}
                         {item.note && (
-                          <div className="text-xs text-slate-600 italic">
+                          <div className={`text-xs italic ${mutedText}`}>
                             <strong>Note:</strong> {item.note}
                           </div>
                         )}
@@ -1037,10 +1093,11 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="px-6 py-4 bg-slate-100 border-t border-slate-200 flex items-center justify-end shrink-0">
+            {/* Footer Modal */}
+            <div className={`px-6 py-4 border-t flex items-center justify-end shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
               <button
                 onClick={() => setSelectedProject(null)}
-                className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition"
+                className={`px-5 py-2 rounded-xl text-xs font-bold transition ${isSoft ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700" : "bg-slate-800 hover:bg-slate-900 text-white"}`}
               >
                 Tutup
               </button>
