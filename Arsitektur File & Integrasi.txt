@@ -1,0 +1,13 @@
+Arsitektur File & Integrasi:
+
+Frontend & UI (app/page.tsx, layout.tsx, globals.css, providers.tsx): Menangani dashboard utama, toggle tema (Light / Soft Mode), dropdown panduan QC, card project preview, modal detail, serta state sesi pengguna.
+
+Backend API (app/api/...): Menangani autentikasi Google via NextAuth (auth/[...nextauth]/route.ts), operasi CRUD data QC (projects/route.ts), dan konfigurasi daftar job (settings/route.ts).
+
+Integrasi Eksternal (lib/...): googleSheets.ts (penyimpanan data terstruktur), googleDrive.ts & r2.ts (penyimpanan foto/media), dengan konfigurasi environment di .env.local.
+
+Sistem Hak Akses (Role-Based Access):
+
+Guest (Belum Login): Akses read-only (melihat dashboard, legenda QC, card preview, dan modal detail).
+
+admin & super_admin: Mendapat akses penuh termasuk tombol Setting Job di header dan tombol Edit di tiap card project (serta fitur tambah/kelola laporan).

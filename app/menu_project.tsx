@@ -1,0 +1,1312 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import {
+  Upload, Plus, Trash2, Edit, CheckCircle, XCircle, Calendar,
+  Package, ArrowRight, Image as ImageIcon, Camera, X, Info, Loader2
+} from "lucide-react";
+
+export interface AdditionalComponentEntry {
+  stockId: string;
+  name: string;
+  qty: number;
+}
+
+export interface QCItem {
+  id: string;
+  photo: string;
+  jobs: string[];
+  typeItem: string;
+  optionQC: "Good" | "Not Good";
+  ngReasons: {
+    [key: string]: any;
+  };
+  kurangKomponen: boolean;
+  kurangKomponenDetail: string;
+  hasAdditionalComponent?: boolean;
+  additionalComponents?: AdditionalComponentEntry[];
+  note: string;
+}
+
+export interface Project {
+  projectId: string;
+  title: string;
+  date: string;
+  status: string;
+  receiptPhoto: string;
+  summaryGood: number;
+  summaryNG: number;
+  totalPcs: number;
+  createdBy: string;
+  items: QCItem[];
+}
+
+interface StockComponentOption {
+  id: string;
+  category: "module" | "komponen";
+  name: string;
+  quantity: number;
+}
+
+interface MenuProjectProps {
+  projects: Project[];
+  loading: boolean;
+  jobList: string[];
+  ngReasonList: string[];
+  userRole: string;
+  userEmail: string;
+  theme: "light" | "soft";
+  onRefreshProjects: () => Promise<void>;
+  isCreateModalOpen: boolean;
+  setIsCreateModalOpen: (open: boolean) => void;
+}
+
+export default function MenuProject({
+  projects,
+  loading,
+  jobList,
+  ngReasonList,
+  userRole,
+  userEmail,
+  theme,
+  onRefreshProjects,
+  isCreateModalOpen,
+  setIsCreateModalOpen,
+}: MenuProjectProps) {
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [editingProjectTitle, setEditingProjectTitle] = useState<string | null>(null);
+  const [projectStatus, setProjectStatus] = useState("Proses Pengiriman Menuju User");
+  const [receiptPhoto, setReceiptPhoto] = useState("");
+  const [availableComponents, setAvailableComponents] = useState<StockComponentOption[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
+  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
+
+  const [qcItems, setQcItems] = useState<QCItem[]>([
+    {
+      id: "1",
+      photo: "",
+      jobs: [],
+      typeItem: "AE",
+      optionQC: "Good",
+      ngReasons: {},
+      kurangKomponen: false,
+      kurangKomponenDetail: "",
+      hasAdditionalComponent: false,
+      additionalComponents: [],
+      note: "",
+    },
+  ]);
+
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [isLegendOpen, setIsLegendOpen] = useState(false);
+
+  const isSoft = theme === "soft";
+  const cardBg = isSoft ? "bg-[#222834] border-slate-700 text-slate-100" : "bg-white border-slate-200 text-slate-900";
+  const textColor = isSoft ? "text-slate-100" : "text-slate-900";
+  const mutedText = isSoft ? "text-slate-400" : "text-slate-500";
+
+  useEffect(() => {
+    if (isCreateModalOpen) {
+      fetch("/api/stocks")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success && Array.isArray(data.stocks)) {
+            const onlyKomponen = data.stocks.filter(
+              (s: StockComponentOption) => s.category === "komponen"
+            );
+            setAvailableComponents(onlyKomponen);
+          }
+        })
+        .catch((err) => console.error("Gagal memuat stok komponen:", err));
+    }
+  }, [isCreateModalOpen]);
+
+  const getNextQcTitle = () => {
+    let maxNum = projects.length;
+    projects.forEach((p) => {
+      const match = (p.title || "").match(/^QC-(\d+)$/i);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxNum) maxNum = num;
+      }
+    });
+    return `QC-${String(maxNum + 1).padStart(2, "0")}`;
+  };
+
+  // Kompresi gambar maks 800x800 px dengan kualitas 60% (0.6) sesuai standar Google Sheets
+  const compressImage = (file: File): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.src = event.target?.result as string;
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const MAX_WIDTH = 800;
+          const MAX_HEIGHT = 800;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height) {
+            if (width > MAX_WIDTH) {
+              height *= MAX_WIDTH / width;
+              width = MAX_WIDTH;
+            }
+          } else {
+            if (height > MAX_HEIGHT) {
+              width *= MAX_HEIGHT / height;
+              height = MAX_HEIGHT;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx?.drawImage(img, 0, 0, width, height);
+
+          resolve(canvas.toDataURL("image/jpeg", 0.6));
+        };
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleCloseCreateModal = () => {
+    if (isSaving) return;
+    setIsCreateModalOpen(false);
+    setEditingProjectId(null);
+    setEditingProjectTitle(null);
+    setProjectStatus("Proses Pengiriman Menuju User");
+    setReceiptPhoto("");
+    setQcItems([
+      {
+        id: "1",
+        photo: "",
+        jobs: [],
+        typeItem: "AE",
+        optionQC: "Good",
+        ngReasons: {},
+        kurangKomponen: false,
+        kurangKomponenDetail: "",
+        hasAdditionalComponent: false,
+        additionalComponents: [],
+        note: "",
+      },
+    ]);
+  };
+
+  const handleOpenEditProject = (proj: Project, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingProjectId(proj.projectId);
+    setEditingProjectTitle(proj.title);
+    setProjectStatus(proj.status);
+    setReceiptPhoto(proj.receiptPhoto);
+    const clonedItems: QCItem[] = JSON.parse(JSON.stringify(proj.items)).map((it: QCItem) => ({
+      ...it,
+      hasAdditionalComponent: Boolean(it.hasAdditionalComponent && it.additionalComponents && it.additionalComponents.length > 0),
+      additionalComponents: Array.isArray(it.additionalComponents) ? it.additionalComponents : [],
+    }));
+    setQcItems(clonedItems);
+    setIsCreateModalOpen(true);
+  };
+
+  const handleDeleteProject = async (proj: Project, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (deletingProjectId) return;
+
+    const confirmed = window.confirm(
+      `Hapus project "${proj.title}"?\n\nProject yang dihapus akan membatalkan pemakaian komponen/module terkait dan mengembalikannya ke stok secara otomatis.`
+    );
+    if (!confirmed) return;
+
+    setDeletingProjectId(proj.projectId);
+    try {
+      const res = await fetch(`/api/projects?projectId=${encodeURIComponent(proj.projectId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (selectedProject?.projectId === proj.projectId) {
+          setSelectedProject(null);
+        }
+        await onRefreshProjects();
+      } else {
+        alert("Gagal menghapus project: " + data.error);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Terjadi kesalahan jaringan saat menghapus project.");
+    } finally {
+      setDeletingProjectId(null);
+    }
+  };
+
+  const handleAddItem = () => {
+    setQcItems((prev) => [
+      ...prev,
+      {
+        id: (prev.length + 1).toString(),
+        photo: "",
+        jobs: [],
+        typeItem: "AE",
+        optionQC: "Good",
+        ngReasons: {},
+        kurangKomponen: false,
+        kurangKomponenDetail: "",
+        hasAdditionalComponent: false,
+        additionalComponents: [],
+        note: "",
+      },
+    ]);
+  };
+
+  const handleRemoveItem = (index: number) => {
+    setQcItems((prev) => {
+      const updated = prev.filter((_, idx) => idx !== index);
+      return updated.map((item, idx) => ({ ...item, id: (idx + 1).toString() }));
+    });
+  };
+
+  const handleItemChange = (index: number, field: keyof QCItem, value: any) => {
+    setQcItems((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [field]: value };
+      return updated;
+    });
+  };
+
+  const handleToggleAdditionalComponent = (itemIndex: number, checked: boolean) => {
+    setQcItems((prev) => {
+      const updated = [...prev];
+      const currentList = updated[itemIndex].additionalComponents || [];
+      updated[itemIndex] = {
+        ...updated[itemIndex],
+        hasAdditionalComponent: checked,
+        additionalComponents: checked
+          ? currentList.length > 0
+            ? currentList
+            : [{ stockId: "", name: "", qty: 1 }]
+          : [],
+      };
+      return updated;
+    });
+  };
+
+  const handleAddAdditionalRow = (itemIndex: number) => {
+    setQcItems((prev) => {
+      const updated = [...prev];
+      const currentList = updated[itemIndex].additionalComponents || [];
+      updated[itemIndex] = {
+        ...updated[itemIndex],
+        additionalComponents: [...currentList, { stockId: "", name: "", qty: 1 }],
+      };
+      return updated;
+    });
+  };
+
+  const handleRemoveAdditionalRow = (itemIndex: number, addIdx: number) => {
+    setQcItems((prev) => {
+      const updated = [...prev];
+      const filtered = (updated[itemIndex].additionalComponents || []).filter((_, i) => i !== addIdx);
+      updated[itemIndex] = {
+        ...updated[itemIndex],
+        additionalComponents: filtered,
+        hasAdditionalComponent: filtered.length > 0,
+      };
+      return updated;
+    });
+  };
+
+  const handleSelectAdditionalStock = (itemIndex: number, addIdx: number, stockId: string) => {
+    const selected = availableComponents.find((c) => c.id === stockId);
+    setQcItems((prev) => {
+      const updated = [...prev];
+      const list = [...(updated[itemIndex].additionalComponents || [])];
+      list[addIdx] = {
+        ...list[addIdx],
+        stockId: selected ? selected.id : "",
+        name: selected ? selected.name : "",
+      };
+      updated[itemIndex] = { ...updated[itemIndex], additionalComponents: list };
+      return updated;
+    });
+  };
+
+  const handleChangeAdditionalQty = (itemIndex: number, addIdx: number, qtyVal: number) => {
+    setQcItems((prev) => {
+      const updated = [...prev];
+      const list = [...(updated[itemIndex].additionalComponents || [])];
+      list[addIdx] = {
+        ...list[addIdx],
+        qty: Math.max(1, qtyVal || 1),
+      };
+      updated[itemIndex] = { ...updated[itemIndex], additionalComponents: list };
+      return updated;
+    });
+  };
+
+  const handleJobToggle = (index: number, job: string) => {
+    setQcItems((prev) => {
+      const updated = [...prev];
+      const itemToUpdate = { ...updated[index] };
+      const currentJobs = Array.isArray(itemToUpdate.jobs) ? [...itemToUpdate.jobs] : [];
+
+      if (currentJobs.includes(job)) {
+        itemToUpdate.jobs = currentJobs.filter((j) => j !== job);
+      } else {
+        itemToUpdate.jobs = [...currentJobs, job];
+      }
+
+      updated[index] = itemToUpdate;
+      return updated;
+    });
+  };
+
+  const handlePhotoUpload = async (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const compressedStr = await compressImage(file);
+      setQcItems((prev) => {
+        const updated = [...prev];
+        updated[index] = { ...updated[index], photo: compressedStr };
+        return updated;
+      });
+    }
+  };
+
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const compressedStr = await compressImage(file);
+      setReceiptPhoto(compressedStr);
+    }
+  };
+
+  const handleSaveProject = async () => {
+    if (isSaving) return;
+
+    if (qcItems.length === 0) {
+      alert("Minimal tambahkan 1 item QC!");
+      return;
+    }
+
+    setIsSaving(true);
+
+    const cleanedItems = qcItems.map((item) => {
+      const validAdds = (item.additionalComponents || []).filter(
+        (ac) => ac.name && ac.qty > 0
+      );
+      return {
+        ...item,
+        hasAdditionalComponent: Boolean(item.hasAdditionalComponent && validAdds.length > 0),
+        additionalComponents: item.hasAdditionalComponent ? validAdds : [],
+      };
+    });
+
+    let goodCount = 0;
+    let ngCount = 0;
+    cleanedItems.forEach((item) => {
+      if (item.optionQC === "Good") goodCount++;
+      else ngCount++;
+    });
+
+    const now = new Date();
+    const title = editingProjectId && editingProjectTitle ? editingProjectTitle : getNextQcTitle();
+    const projectId = editingProjectId || `PROJ-${Date.now()}`;
+
+    const projectPayload = {
+      projectId,
+      title,
+      date: now.toISOString(),
+      status: projectStatus,
+      receiptPhoto,
+      summaryGood: goodCount,
+      summaryNG: ngCount,
+      totalPcs: cleanedItems.length,
+      createdBy: userEmail || "admin",
+      items: cleanedItems,
+    };
+
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(projectPayload),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsSaving(false);
+        setIsCreateModalOpen(false);
+        setEditingProjectId(null);
+        setEditingProjectTitle(null);
+        setProjectStatus("Proses Pengiriman Menuju User");
+        setReceiptPhoto("");
+        setQcItems([
+          {
+            id: "1",
+            photo: "",
+            jobs: [],
+            typeItem: "AE",
+            optionQC: "Good",
+            ngReasons: {},
+            kurangKomponen: false,
+            kurangKomponenDetail: "",
+            hasAdditionalComponent: false,
+            additionalComponents: [],
+            note: "",
+          },
+        ]);
+        await onRefreshProjects();
+      } else {
+        alert("Gagal menyimpan project: " + data.error);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Terjadi kesalahan jaringan.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-fadeIn">
+      {/* Card Panduan / Legenda */}
+      <div className={`border rounded-2xl p-4 shadow-xs space-y-4 transition-colors duration-200 ${cardBg}`}>
+        <div
+          onClick={() => setIsLegendOpen(!isLegendOpen)}
+          className="flex items-center justify-between cursor-pointer select-none"
+        >
+          <div className={`flex items-center gap-2 font-bold text-sm ${isSoft ? "text-slate-100" : "text-slate-800"}`}>
+            <Info className="text-indigo-500" size={18} />
+            <span>Keterangan Status, Alasan QC & Model Type</span>
+          </div>
+          <button
+            type="button"
+            className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 ${
+              isSoft ? "bg-[#2a3245] text-slate-300 hover:bg-[#323b52]" : "bg-slate-100 text-slate-500 hover:bg-slate-200/70"
+            }`}
+          >
+            <span>{isLegendOpen ? "Sembunyikan" : "Tampilkan"}</span>
+            <span className={`transform transition-transform duration-200 inline-block ${isLegendOpen ? "rotate-180" : ""}`}>▼</span>
+          </button>
+        </div>
+
+        {isLegendOpen && (
+          <div className={`space-y-4 pt-3 border-t text-xs animate-fadeIn ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
+            {/* Baris 1: Status QC */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
+                Status QC
+              </div>
+              <div className="md:col-span-9 flex flex-wrap gap-2.5">
+                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-emerald-950/40 border-emerald-800" : "bg-emerald-50 border-emerald-200"}`}>
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className={`font-bold ${isSoft ? "text-emerald-300" : "text-emerald-900"}`}>GOOD:</span>
+                  <span className={isSoft ? "text-emerald-200" : "text-emerald-700"}>Produk normal / lulus QC</span>
+                </div>
+                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-rose-50 border-rose-200"}`}>
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0"></span>
+                  <span className={`font-bold ${isSoft ? "text-rose-300" : "text-rose-900"}`}>NOT GOOD:</span>
+                  <span className={isSoft ? "text-rose-200" : "text-rose-700"}>Produk memiliki kendala</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Baris 2: Alasan Kendala (NG) */}
+            <div className={`grid grid-cols-1 md:grid-cols-12 gap-2 items-start pt-2 border-t ${isSoft ? "border-slate-700/70" : "border-slate-100/80"}`}>
+              <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] pt-1 ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
+                Alasan Kendala (NG)
+              </div>
+              <div className="md:col-span-9 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                <div className={`border p-2.5 rounded-xl shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                  <strong className={`block font-bold ${textColor}`}>SPEED MATI</strong>
+                  <span className={mutedText}>Angka speed tidak bertambah</span>
+                </div>
+                <div className={`border p-2.5 rounded-xl shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                  <strong className={`block font-bold ${textColor}`}>BLANK</strong>
+                  <span className={mutedText}>LCD tidak ada tampilan & lampu navigasi mati</span>
+                </div>
+                {ngReasonList
+                  .filter((r) => r !== "SPEED MATI" && r !== "BLANK")
+                  .map((reason) => (
+                    <div key={reason} className={`border p-2.5 rounded-xl shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                      <strong className={`block font-bold ${textColor}`}>{reason}</strong>
+                      <span className={mutedText}>Kendala terdeteksi pada item</span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            {/* Baris 3: Model Type */}
+            <div className={`grid grid-cols-1 md:grid-cols-12 gap-2 items-center pt-2 border-t ${isSoft ? "border-slate-700/70" : "border-slate-100/80"}`}>
+              <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
+                Model Type
+              </div>
+              <div className="md:col-span-9 flex flex-wrap gap-2.5">
+                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-indigo-950/50 border-indigo-800" : "bg-indigo-50/70 border-indigo-200"}`}>
+                  <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${isSoft ? "bg-indigo-900 text-indigo-200 border-indigo-700" : "bg-indigo-100 text-indigo-900 border-indigo-200"}`}>
+                    Type AE
+                  </span>
+                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 150</span>
+                </div>
+                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-amber-950/50 border-amber-800" : "bg-amber-50/70 border-amber-200"}`}>
+                  <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${isSoft ? "bg-amber-900 text-amber-200 border-amber-700" : "bg-amber-100 text-amber-900 border-amber-200"}`}>
+                    Type BA
+                  </span>
+                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 160</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Header Daftar Project */}
+      <div className="flex items-center justify-between">
+        <h2 className={`text-lg font-extrabold flex items-center gap-2 ${textColor}`}>
+          <Package className="text-indigo-500" size={20} />
+          <span>Daftar Project QC ({projects.length})</span>
+        </h2>
+        <span className={`text-xs px-3 py-1 rounded-full font-medium ${isSoft ? "bg-[#222834] text-slate-300 border border-slate-700" : "bg-slate-200 text-slate-600"}`}>
+          Klik card untuk melihat detail
+        </span>
+      </div>
+
+      {/* Grid Card Project */}
+      {loading ? (
+        <div className="text-center py-20 text-slate-400 font-medium">Memuat data project...</div>
+      ) : projects.length === 0 ? (
+        <div className={`rounded-2xl border border-dashed p-12 text-center ${isSoft ? "bg-[#222834] border-slate-700 text-slate-400" : "bg-white border-slate-300 text-slate-400"}`}>
+          <Package size={48} className="mx-auto mb-3 opacity-40" />
+          <p className={`font-semibold ${textColor}`}>Belum ada Project QC</p>
+          <p className={`text-xs mt-1 ${mutedText}`}>Admin dapat membuat project baru melalui tombol di atas.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {projects.map((proj) => {
+            const jobCounts: { [key: string]: number } = {};
+            proj.items.forEach((item) => {
+              if (item.jobs && Array.isArray(item.jobs)) {
+                item.jobs.forEach((job) => {
+                  jobCounts[job] = (jobCounts[job] || 0) + 1;
+                });
+              }
+            });
+
+            const isDeletingThis = deletingProjectId === proj.projectId;
+
+            return (
+              <div
+                key={proj.projectId}
+                onClick={() => !isDeletingThis && setSelectedProject(proj)}
+                className={`rounded-2xl border hover:border-indigo-400 hover:shadow-lg transition cursor-pointer overflow-hidden flex flex-col group relative ${cardBg} ${
+                  isDeletingThis ? "opacity-50 pointer-events-none" : ""
+                }`}
+              >
+                {/* Header Card Project */}
+                <div className={`p-5 border-b flex items-start justify-between ${isSoft ? "border-slate-700/60" : "border-slate-100"}`}>
+                  <div>
+                    <h3 className={`font-extrabold text-lg group-hover:text-indigo-400 transition ${textColor}`}>
+                      {proj.title}
+                    </h3>
+                    <div className={`flex items-center gap-1.5 text-xs mt-1 ${mutedText}`}>
+                      <Calendar size={14} />
+                      {new Date(proj.date).toLocaleDateString("id-ID", { dateStyle: "medium" })}
+                    </div>
+                  </div>
+                  <span
+                    className={`text-xs px-2.5 py-1 rounded-full font-bold ${
+                      proj.status === "Done Payment"
+                        ? isSoft
+                          ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
+                          : "bg-emerald-100 text-emerald-800"
+                        : isSoft
+                        ? "bg-amber-950 text-amber-300 border border-amber-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {proj.status}
+                  </span>
+                </div>
+
+                {/* Preview Foto Grid */}
+                <div className={`p-4 grid grid-cols-4 gap-2 ${isSoft ? "bg-[#1a1f2c]/60" : "bg-slate-50/50"}`}>
+                  {proj.items.slice(0, 4).map((item, idx) => (
+                    <div key={idx} className={`aspect-square rounded-lg overflow-hidden relative border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-200"}`}>
+                      {item.photo ? (
+                        <img src={item.photo} alt={`QC ${item.id}`} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-slate-400">
+                          <ImageIcon size={16} />
+                        </div>
+                      )}
+                      <span className="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] px-1 rounded">
+                        #{item.id}
+                      </span>
+                    </div>
+                  ))}
+                  {proj.items.length > 4 && (
+                    <div className={`aspect-square rounded-lg flex items-center justify-center text-xs font-bold ${isSoft ? "bg-slate-800 text-slate-300 border border-slate-700" : "bg-slate-200 text-slate-600"}`}>
+                      +{proj.items.length - 4}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-3 mb-4">
+                    {/* Grid Ringkasan Total, Good, Not Good */}
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className={`p-2 rounded-xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+                        <div className={`text-[10px] uppercase font-bold ${mutedText}`}>Total</div>
+                        <div className={`text-base font-black ${textColor}`}>{proj.totalPcs} Pcs</div>
+                      </div>
+                      <div className={`p-2 rounded-xl border ${isSoft ? "bg-emerald-950/40 border-emerald-900/50" : "bg-emerald-50 border-emerald-100"}`}>
+                        <div className="text-[10px] uppercase font-bold text-emerald-500">Good</div>
+                        <div className="text-base font-black text-emerald-500">{proj.summaryGood}</div>
+                      </div>
+                      <div className={`p-2 rounded-xl border ${isSoft ? "bg-rose-950/40 border-rose-900/50" : "bg-rose-50 border-rose-100"}`}>
+                        <div className="text-[10px] uppercase font-bold text-rose-500">Not Good</div>
+                        <div className="text-base font-black text-rose-500">{proj.summaryNG}</div>
+                      </div>
+                    </div>
+
+                    {/* Rekapitulasi Job */}
+                    <div className={`border p-2.5 rounded-xl ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-indigo-50/50 border-indigo-100"}`}>
+                      <div className={`text-[10px] uppercase font-bold mb-1.5 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>Rekap Job:</div>
+                      {Object.keys(jobCounts).length === 0 ? (
+                        <div className="text-xs text-slate-400">-</div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {Object.entries(jobCounts).map(([jobName, count]) => (
+                            <span key={jobName} className={`text-[10px] border font-semibold px-2 py-0.5 rounded-md shadow-2xs ${isSoft ? "bg-[#222834] border-slate-700 text-slate-200" : "bg-white border-indigo-200 text-indigo-900"}`}>
+                              {jobName} : <strong className={isSoft ? "text-indigo-400" : "text-indigo-600"}>{count}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className={`flex items-center justify-between pt-2 border-t ${isSoft ? "border-slate-700/60" : "border-slate-100"}`}>
+                    <span className={`text-xs font-bold group-hover:underline flex items-center gap-1 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>
+                      Lihat Detail QC <ArrowRight size={14} />
+                    </span>
+                    {(userRole === "admin" || userRole === "super_admin") && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenEditProject(proj, e)}
+                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800" : "text-slate-500 hover:text-indigo-600 hover:bg-slate-100"}`}
+                          title="Edit Project"
+                        >
+                          <Edit size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={(e) => handleDeleteProject(proj, e)}
+                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50" : "text-slate-500 hover:text-rose-600 hover:bg-rose-50"}`}
+                          title="Hapus Project & Kembalikan Stok"
+                        >
+                          {isDeletingThis ? <Loader2 size={16} className="animate-spin text-rose-500" /> : <Trash2 size={16} />}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* MODAL CREATE / EDIT PROJECT */}
+      {isCreateModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className={`rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto border ${cardBg}`}>
+            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
+              <h3 className="font-extrabold text-lg flex items-center gap-2">
+                <Package size={20} className="text-indigo-400" />
+                {editingProjectId ? "Edit Project QC" : "New Project QC"}
+              </h3>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleCloseCreateModal}
+                className="text-slate-400 hover:text-white disabled:opacity-40 p-1 rounded-lg transition"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-6 flex-1">
+              <div className={`p-4 rounded-2xl border space-y-4 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                <h4 className={`font-bold text-sm ${textColor}`}>Status & Pengiriman Project</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Status Project</label>
+                    <select
+                      value={projectStatus}
+                      onChange={(e) => setProjectStatus(e.target.value)}
+                      disabled={isSaving}
+                      className={`w-full border rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                        isSoft ? "bg-[#222834] border-slate-600 text-slate-100" : "bg-white border-slate-300 text-slate-800"
+                      }`}
+                    >
+                      <option value="Proses Pengiriman Menuju User">Proses Pengiriman Menuju User</option>
+                      <option value="Done Payment">Done Payment</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>
+                      Upload Resi Paket {projectStatus.includes("Pengiriman") && <span className="text-indigo-500 font-bold">(Opsional)</span>}
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <label className={`cursor-pointer border hover:border-indigo-500 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition shadow-2xs ${
+                        isSoft ? "bg-[#222834] border-slate-600 text-slate-200" : "bg-white border-slate-300 text-slate-700"
+                      }`}>
+                        <Upload size={14} /> Pilih Foto Resi
+                        <input type="file" accept="image/*" disabled={isSaving} onChange={handleReceiptUpload} className="hidden" />
+                      </label>
+                      {receiptPhoto && (
+                        <span className="text-xs text-emerald-500 font-bold flex items-center gap-1">
+                          <CheckCircle size={14} /> Resi Terlampir
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {receiptPhoto && (
+                  <div className="mt-2 relative w-32 h-20 rounded-xl overflow-hidden border border-slate-400">
+                    <img src={receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => setReceiptPhoto("")}
+                      className="absolute top-1 right-1 bg-red-600 text-white p-1 rounded-full text-xs shadow"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h4 className={`font-bold text-sm ${textColor}`}>Dokumentasi Hasil QC ({qcItems.length} Pcs)</h4>
+                </div>
+
+                {qcItems.map((item, index) => (
+                  <div key={index} className={`border-2 rounded-2xl p-4 sm:p-5 relative space-y-4 shadow-sm ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-white border-slate-200"}`}>
+                    <div className={`flex items-center justify-between border-b pb-3 ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
+                      <span className="bg-indigo-600 text-white font-black text-xs px-3 py-1 rounded-full">
+                        #{item.id}
+                      </span>
+                      {qcItems.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => handleRemoveItem(index)}
+                          className="text-slate-400 hover:text-red-500 p-1.5 rounded-lg transition"
+                          title="Hapus Item"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {/* Kolom 1: Foto Dokumentasi */}
+                      <div className="flex flex-col gap-2">
+                        <label className={`text-xs font-bold ${textColor}`}>Foto Dokumentasi *</label>
+                        <div className={`aspect-video md:aspect-square rounded-xl border-2 border-dashed flex flex-col items-center justify-center overflow-hidden relative group ${
+                          isSoft ? "bg-[#222834] border-slate-600" : "bg-slate-100 border-slate-300"
+                        }`}>
+                          {item.photo ? (
+                            <>
+                              <img src={item.photo} alt={`Preview ${index}`} className="w-full h-full object-cover" />
+                              <label className="absolute inset-0 bg-black/50 text-white flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition cursor-pointer text-xs font-bold">
+                                <Camera size={16} /> Ganti Foto
+                                <input type="file" accept="image/*" capture="environment" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
+                              </label>
+                            </>
+                          ) : (
+                            <label className="cursor-pointer flex flex-col items-center justify-center p-4 text-center w-full h-full hover:opacity-80 transition">
+                              <Camera size={28} className="text-slate-400 mb-1" />
+                              <span className={`text-xs font-bold ${textColor}`}>Ambil / Upload Foto</span>
+                              <span className={`text-[10px] ${mutedText}`}>Galeri atau Kamera</span>
+                              <input type="file" accept="image/*" capture="environment" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Kolom 2: Check Job */}
+                      <div className="flex flex-col gap-2">
+                        <label className={`text-xs font-bold ${textColor}`}>Check Job (Pilih min. 1) *</label>
+                        <div className={`border rounded-xl p-3 space-y-2 max-h-48 overflow-y-auto ${isSoft ? "bg-[#222834] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                          {jobList.map((job) => (
+                            <label key={job} className={`flex items-center gap-2 text-xs font-medium cursor-pointer ${textColor}`}>
+                              <input
+                                type="checkbox"
+                                disabled={isSaving}
+                                checked={Boolean(item.jobs && item.jobs.includes(job))}
+                                onChange={() => handleJobToggle(index, job)}
+                                className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                              />
+                              {job}
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Kolom 3: Type, Option QC, Alasan Not Good, Komponen Kurang, dan Additional Component */}
+                      <div className="flex flex-col gap-3">
+                        {/* Selector Type */}
+                        <div className="flex flex-col gap-1.5">
+                          <label className={`text-xs font-bold ${textColor}`}>Type *</label>
+                          <div className="grid grid-cols-2 gap-2">
+                            {["AE", "BA"].map((t) => {
+                              const isSelected = item.typeItem === t;
+                              let activeColor = "bg-indigo-600 text-white shadow-sm";
+                              if (t === "BA") {
+                                activeColor = "bg-amber-600 text-white shadow-sm";
+                              }
+
+                              return (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  disabled={isSaving}
+                                  onClick={() => handleItemChange(index, "typeItem", t)}
+                                  className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center transition ${
+                                    isSelected
+                                      ? activeColor
+                                      : isSoft
+                                      ? "bg-[#222834] text-slate-300 hover:bg-slate-700"
+                                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                  }`}
+                                >
+                                  {t}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Selector Option QC */}
+                        <div className="flex flex-col gap-1.5">
+                          <label className={`text-xs font-bold ${textColor}`}>Option QC *</label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => handleItemChange(index, "optionQC", "Good")}
+                              className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${
+                                item.optionQC === "Good"
+                                  ? "bg-emerald-600 text-white shadow-sm"
+                                  : isSoft
+                                  ? "bg-[#222834] text-slate-300 hover:bg-slate-700"
+                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              <CheckCircle size={14} /> Good
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => handleItemChange(index, "optionQC", "Not Good")}
+                              className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${
+                                item.optionQC === "Not Good"
+                                  ? "bg-rose-600 text-white shadow-sm"
+                                  : isSoft
+                                  ? "bg-[#222834] text-slate-300 hover:bg-slate-700"
+                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              <XCircle size={14} /> Not Good
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Alasan Not Good */}
+                        {item.optionQC === "Not Good" && (
+                          <div className={`border rounded-xl p-3 space-y-2 ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-rose-50 border-rose-200"}`}>
+                            <span className={`text-[11px] font-bold block ${isSoft ? "text-rose-300" : "text-rose-800"}`}>Alasan Not Good:</span>
+                            {ngReasonList.map((reason) => {
+                              const isChecked = Boolean(item.ngReasons?.[reason]);
+                              return (
+                                <div key={reason} className="space-y-1">
+                                  <label className={`flex items-center gap-2 text-xs font-medium cursor-pointer ${isSoft ? "text-rose-200" : "text-rose-900"}`}>
+                                    <input
+                                      type="checkbox"
+                                      disabled={isSaving}
+                                      checked={isChecked}
+                                      onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        handleItemChange(index, "ngReasons", {
+                                          ...(item.ngReasons || {}),
+                                          [reason]: checked,
+                                        });
+                                      }}
+                                      className="rounded text-rose-600 focus:ring-rose-500 w-4 h-4"
+                                    />
+                                    {reason}
+                                  </label>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Kotak Komponen Kurang */}
+                        <div className={`border rounded-xl p-3 space-y-2 ${isSoft ? "bg-amber-950/40 border-amber-800" : "bg-amber-50 border-amber-200"}`}>
+                          <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${isSoft ? "text-amber-300" : "text-amber-900"}`}>
+                            <input
+                              type="checkbox"
+                              disabled={isSaving}
+                              checked={Boolean(item.kurangKomponen)}
+                              onChange={(e) => handleItemChange(index, "kurangKomponen", e.target.checked)}
+                              className="rounded text-amber-600 focus:ring-amber-500 w-4 h-4"
+                            />
+                            Komponen Kurang (Universal)
+                          </label>
+                          {item.kurangKomponen && (
+                            <input
+                              type="text"
+                              disabled={isSaving}
+                              placeholder="Detail komponen yang kurang..."
+                              value={item.kurangKomponenDetail || ""}
+                              onChange={(e) => handleItemChange(index, "kurangKomponenDetail", e.target.value)}
+                              className={`w-full border rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 ${
+                                isSoft ? "bg-[#222834] border-amber-700 text-slate-100" : "bg-white border-amber-300 text-slate-800"
+                              }`}
+                            />
+                          )}
+                        </div>
+
+                        {/* Kotak Additional Component */}
+                        <div className={`border rounded-xl p-3 space-y-2.5 ${isSoft ? "bg-indigo-950/40 border-indigo-800" : "bg-indigo-50/70 border-indigo-200"}`}>
+                          <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${isSoft ? "text-indigo-300" : "text-indigo-900"}`}>
+                            <input
+                              type="checkbox"
+                              disabled={isSaving}
+                              checked={Boolean(item.hasAdditionalComponent)}
+                              onChange={(e) => handleToggleAdditionalComponent(index, e.target.checked)}
+                              className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                            />
+                            Additional Component
+                          </label>
+
+                          {item.hasAdditionalComponent && (
+                            <div className="space-y-2 pt-1">
+                              {(item.additionalComponents || []).map((addComp, addIdx) => (
+                                <div key={addIdx} className="flex items-center gap-1.5">
+                                  <select
+                                    disabled={isSaving}
+                                    value={addComp.stockId}
+                                    onChange={(e) => handleSelectAdditionalStock(index, addIdx, e.target.value)}
+                                    className={`flex-1 min-w-0 border rounded-lg px-2 py-1.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
+                                      isSoft
+                                        ? "bg-[#222834] border-indigo-700 text-slate-100"
+                                        : "bg-white border-indigo-300 text-slate-800"
+                                    }`}
+                                  >
+                                    <option value="">-- Pilih Komponen --</option>
+                                    {availableComponents.map((comp) => (
+                                      <option key={comp.id} value={comp.id}>
+                                        {comp.name} (Stok: {comp.quantity})
+                                      </option>
+                                    ))}
+                                  </select>
+
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    disabled={isSaving}
+                                    value={addComp.qty}
+                                    onChange={(e) =>
+                                      handleChangeAdditionalQty(index, addIdx, parseInt(e.target.value, 10))
+                                    }
+                                    className={`w-14 border rounded-lg px-1.5 py-1.5 text-[11px] font-bold text-center focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
+                                      isSoft
+                                        ? "bg-[#222834] border-indigo-700 text-slate-100"
+                                        : "bg-white border-indigo-300 text-slate-800"
+                                    }`}
+                                    title="Jumlah terpakai (Pcs)"
+                                  />
+
+                                  {(item.additionalComponents || []).length > 1 && (
+                                    <button
+                                      type="button"
+                                      disabled={isSaving}
+                                      onClick={() => handleRemoveAdditionalRow(index, addIdx)}
+                                      className="p-1 text-slate-400 hover:text-rose-500 rounded transition shrink-0"
+                                      title="Hapus komponen ini"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleAddAdditionalRow(index)}
+                                className={`w-full py-1.5 border border-dashed rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                                  isSoft
+                                    ? "border-indigo-700 text-indigo-300 hover:bg-indigo-900/40"
+                                    : "border-indigo-300 text-indigo-700 bg-white/80 hover:bg-indigo-100/60"
+                                }`}
+                              >
+                                <Plus size={12} /> Tambah Komponen
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Note (Opsional)</label>
+                      <input
+                        type="text"
+                        disabled={isSaving}
+                        placeholder="Catatan tambahan untuk item ini..."
+                        value={item.note}
+                        onChange={(e) => handleItemChange(index, "note", e.target.value)}
+                        className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                          isSoft ? "bg-[#222834] border-slate-600 text-slate-100" : "bg-slate-50 border-slate-300 text-slate-800"
+                        }`}
+                      />
+                    </div>
+                  </div>
+                ))}
+
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleAddItem}
+                    className={`w-full py-3 border-2 border-dashed rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition shadow-2xs disabled:opacity-50 ${
+                      isSoft
+                        ? "bg-[#222834] hover:bg-[#2a3245] text-indigo-300 border-slate-600"
+                        : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-300"
+                    }`}
+                  >
+                    <Plus size={16} /> Tambah Item QC (+)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className={`px-6 py-4 border-t flex items-center justify-end gap-3 shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleCloseCreateModal}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition disabled:opacity-40 ${isSoft ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-200"}`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleSaveProject}
+                className={`px-6 py-2.5 rounded-xl text-xs font-extrabold transition shadow-md flex items-center gap-2 ${
+                  isSaving
+                    ? "bg-indigo-500/80 text-white cursor-not-allowed"
+                    : "bg-indigo-600 hover:bg-indigo-700 text-white"
+                }`}
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Menyimpan Project...</span>
+                  </>
+                ) : (
+                  <span>Save Project</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DETAIL PROJECT */}
+      {selectedProject && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className={`rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto border ${cardBg}`}>
+            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
+              <div>
+                <h3 className="font-extrabold text-lg">{selectedProject.title}</h3>
+                <span className={`text-xs ${isSoft ? "text-slate-400" : "text-slate-300"}`}>
+                  {userRole === "super_admin" && (
+                    <>Dibuat oleh: {selectedProject.createdBy} &bull; </>
+                  )}
+                  {new Date(selectedProject.date).toLocaleDateString("id-ID", { dateStyle: "long" })}
+                </span>
+              </div>
+              <button
+                onClick={() => setSelectedProject(null)}
+                className={`p-1 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-400 hover:text-white"}`}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-6 flex-1">
+              <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                <div>
+                  <span className={`text-xs block mb-1 font-semibold ${mutedText}`}>Status Project:</span>
+                  <span
+                    className={`text-sm font-extrabold px-3 py-1 rounded-full inline-block ${
+                      selectedProject.status === "Done Payment"
+                        ? isSoft
+                          ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
+                          : "bg-emerald-100 text-emerald-800"
+                        : isSoft
+                        ? "bg-amber-950 text-amber-300 border border-amber-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {selectedProject.status}
+                  </span>
+                </div>
+
+                {selectedProject.receiptPhoto && (
+                  <div>
+                    <span className={`text-xs block mb-1 font-semibold ${mutedText}`}>Foto Resi:</span>
+                    <a href={selectedProject.receiptPhoto} target="_blank" rel="noreferrer" className={`block w-24 h-16 rounded-lg overflow-hidden border hover:opacity-90 transition ${isSoft ? "border-slate-700" : "border-slate-300"}`}>
+                      <img src={selectedProject.receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <h4 className={`font-bold text-sm ${textColor}`}>Daftar Item QC ({selectedProject.items.length} Pcs)</h4>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {selectedProject.items.map((item, idx) => (
+                    <div key={idx} className={`border rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                      <div className={`w-full sm:w-28 h-28 rounded-xl overflow-hidden relative shrink-0 border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-300"}`}>
+                        {item.photo ? (
+                          <img src={item.photo} alt={`Item ${item.id}`} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className={`w-full h-full flex items-center justify-center text-xs ${mutedText}`}>No Photo</div>
+                        )}
+                        <span className="absolute bottom-1 left-1 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
+                          #{item.id}
+                        </span>
+                      </div>
+
+                      <div className="flex-1 space-y-2 w-full">
+                        <div className="flex items-center justify-between">
+                          <h4 className={`font-bold text-sm ${textColor}`}>Item #{item.id}</h4>
+
+                          <div className="flex flex-col items-end gap-1.5">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
+                                item.optionQC === "Good"
+                                  ? isSoft
+                                    ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                                  : isSoft
+                                  ? "bg-rose-950 text-rose-300 border border-rose-800"
+                                  : "bg-rose-100 text-rose-800"
+                              }`}
+                            >
+                              {item.optionQC === "Good" ? <CheckCircle size={12} /> : <XCircle size={12} />}
+                              {item.optionQC}
+                            </span>
+
+                            {item.jobs && item.jobs.includes("RETURN") && (
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                  isSoft ? "bg-purple-950 text-purple-300 border border-purple-800" : "bg-purple-100 text-purple-800 border border-purple-200"
+                                }`}
+                              >
+                                RETURN
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              item.typeItem === "BA"
+                                ? isSoft
+                                  ? "bg-amber-950/60 text-amber-300 border-amber-800"
+                                  : "bg-amber-50 text-amber-800 border-amber-200"
+                                : isSoft
+                                ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
+                                : "bg-indigo-50 text-indigo-700 border-indigo-100"
+                            }`}
+                          >
+                            Type: {item.typeItem || "AE"}
+                          </span>
+                        </div>
+
+                        <div className={`text-xs ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
+                          <strong className={textColor}>Job:</strong>{" "}
+                          {item.jobs && item.jobs.filter((j) => j !== "RETURN").length > 0
+                            ? item.jobs.filter((j) => j !== "RETURN").join(", ")
+                            : "-"}
+                        </div>
+
+                        {item.optionQC === "Not Good" && item.ngReasons && Object.keys(item.ngReasons).length > 0 && (
+                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-rose-300 bg-rose-950/50 border-rose-900/60" : "text-rose-700 bg-rose-50 border-rose-200"}`}>
+                            <strong className="font-bold">Alasan Not Good:</strong>{" "}
+                            {Object.entries(item.ngReasons)
+                              .filter(([_, val]) => val)
+                              .map(([reason]) => reason)
+                              .join(", ") || "-"}
+                          </div>
+                        )}
+
+                        {item.kurangKomponen && (
+                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-amber-300 bg-amber-950/50 border-amber-900/60" : "text-amber-800 bg-amber-50 border-amber-200"}`}>
+                            <strong className="font-bold">Komponen Kurang:</strong> {item.kurangKomponenDetail || "Ya"}
+                          </div>
+                        )}
+
+                        {item.hasAdditionalComponent && item.additionalComponents && item.additionalComponents.length > 0 && (
+                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-indigo-300 bg-indigo-950/50 border-indigo-800/70" : "text-indigo-900 bg-indigo-50 border-indigo-200"}`}>
+                            <strong className="font-bold">Additional Component:</strong>{" "}
+                            {item.additionalComponents
+                              .map((ac) => `${ac.name} (${ac.qty} Pcs)`)
+                              .join(", ")}
+                          </div>
+                        )}
+
+                        {item.note && (
+                          <div className={`text-xs italic ${mutedText}`}>
+                            <strong>Note:</strong> {item.note}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className={`px-6 py-4 border-t flex items-center justify-end shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+              <button
+                onClick={() => setSelectedProject(null)}
+                className={`px-5 py-2 rounded-xl text-xs font-bold transition ${isSoft ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700" : "bg-slate-800 hover:bg-slate-900 text-white"}`}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

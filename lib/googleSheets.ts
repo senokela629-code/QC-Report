@@ -20,6 +20,50 @@ const USERS_RANGE = "Users!A:D";
 const PROJECTS_RANGE = "Projects!A:J";
 const SETTINGS_RANGE = "Settings!A:B";
 
+export interface JobBomItem {
+  stockId: string;
+  name: string;
+  category: "module" | "komponen";
+  qtyPerJob: number;
+}
+
+export type JobBomMap = {
+  [jobName: string]: JobBomItem[];
+};
+
+export interface SystemAutoDetailPayload {
+  projectId: string;
+  projectTitle: string;
+  isRestore?: boolean;
+  restoreReason?: string;
+  jobBreakdown: {
+    jobName: string;
+    multiplier: number;
+    items: {
+      name: string;
+      category: "module" | "komponen";
+      qtyPerJob: number;
+      subtotal: number;
+    }[];
+  }[];
+  additionalComponents?: {
+    itemLabel: string;
+    name: string;
+    qty: number;
+  }[];
+  componentTotals: {
+    stockId: string;
+    name: string;
+    category: "module" | "komponen";
+    usedQty: number;
+    stockAfterTransaction: number;
+  }[];
+}
+
+function formatQcCode(numberIndex: number): string {
+  return `QC-${String(numberIndex).padStart(2, "0")}`;
+}
+
 export async function checkAndRegisterUser(email: string, name: string) {
   if (!SPREADSHEET_ID) return "observer";
   const sheets = await getSheetsClient();
@@ -65,10 +109,19 @@ export async function getProjects() {
     });
     const rows = res.data.values || [];
     const projects = [];
-    
+    let sequenceCounter = 0;
+
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
       if (r[0]) {
+        sequenceCounter += 1;
+        const qcLabel = formatQcCode(sequenceCounter);
+        const rawTitle = (r[1] || "").trim();
+        const displayTitle =
+          !rawTitle || /^QC\s*-\s*\d{1,2}\/\d{1,2}\/\d{2,4}$/i.test(rawTitle)
+            ? qcLabel
+            : rawTitle;
+
         const dokumentasiVal = r[9] || r[4] || "";
         let items = [];
 
@@ -100,7 +153,7 @@ export async function getProjects() {
 
         projects.push({
           projectId: r[0],
-          title: r[1],
+          title: displayTitle,
           date: r[2],
           status: r[3] || "Proses Pengiriman Menuju User",
           receiptPhoto: r[4] && !r[4].startsWith("[") ? r[4] : "",
@@ -117,6 +170,102 @@ export async function getProjects() {
     console.error("Error getProjects:", error);
     return [];
   }
+}
+
+function countJobsFromItems(items: any[]): { [jobName: string]: number } {
+  const counts: { [jobName: string]: number } = {};
+  if (!Array.isArray(items)) return counts;
+
+  for (const item of items) {
+    if (!item.jobs || !Array.isArray(item.jobs)) continue;
+    for (const jobName of item.jobs) {
+      counts[jobName] = (counts[jobName] || 0) + 1;
+    }
+  }
+  return counts;
+}
+
+function extractAdditionalComponentsFromItems(items: any[]) {
+  const list: {
+    itemLabel: string;
+    stockId: string;
+    name: string;
+    qty: number;
+  }[] = [];
+
+  if (!Array.isArray(items)) return list;
+
+  items.forEach((item, idx) => {
+    if (item.hasAdditionalComponent && Array.isArray(item.additionalComponents)) {
+      const itemLabel = `Item #${item.id || idx + 1}`;
+      for (const addComp of item.additionalComponents) {
+        const qtyNum = parseInt(addComp.qty) || 0;
+        if (addComp.name && qtyNum > 0) {
+          list.push({
+            itemLabel,
+            stockId: addComp.stockId || "",
+            name: addComp.name.trim(),
+            qty: qtyNum,
+          });
+        }
+      }
+    }
+  });
+
+  return list;
+}
+
+function calculateRequiredStockFromItems(items: any[], jobBom: JobBomMap) {
+  const usageMap: {
+    [key: string]: {
+      stockId: string;
+      name: string;
+      category: "module" | "komponen";
+      totalQty: number;
+    };
+  } = {};
+
+  if (!Array.isArray(items)) return usageMap;
+
+  if (jobBom) {
+    for (const item of items) {
+      if (!item.jobs || !Array.isArray(item.jobs)) continue;
+      for (const jobName of item.jobs) {
+        const recipeList = jobBom[jobName];
+        if (!recipeList || !Array.isArray(recipeList)) continue;
+
+        for (const comp of recipeList) {
+          if (!comp.name || !comp.qtyPerJob || comp.qtyPerJob <= 0) continue;
+          const uniqueKey = `${comp.category}::${comp.stockId || comp.name.toLowerCase()}`;
+          if (!usageMap[uniqueKey]) {
+            usageMap[uniqueKey] = {
+              stockId: comp.stockId,
+              name: comp.name,
+              category: comp.category || "komponen",
+              totalQty: 0,
+            };
+          }
+          usageMap[uniqueKey].totalQty += comp.qtyPerJob;
+        }
+      }
+    }
+  }
+
+  const additionalList = extractAdditionalComponentsFromItems(items);
+  for (const addComp of additionalList) {
+    const uniqueKey = `komponen::${addComp.stockId || addComp.name.toLowerCase()}`;
+    if (!usageMap[uniqueKey]) {
+      usageMap[uniqueKey] = {
+        stockId: addComp.stockId,
+        name: addComp.name,
+        category: "komponen",
+        totalQty: 0,
+      };
+    }
+    usageMap[uniqueKey].totalQty += addComp.qty;
+  }
+
+  return usageMap;
 }
 
 export async function saveProject(
@@ -179,18 +328,37 @@ export async function saveProject(
     range: PROJECTS_RANGE,
   });
   const rows = res.data.values || [];
-  
+
   let rowIndex = -1;
+  let previousItems: any[] = [];
+  let validProjectCount = 0;
+  let existingSequenceNum = 0;
+
   for (let i = 1; i < rows.length; i++) {
-    if (rows[i][0] === project.projectId) {
-      rowIndex = i + 1;
-      break;
+    if (rows[i][0]) {
+      validProjectCount += 1;
+      if (rows[i][0] === project.projectId) {
+        rowIndex = i + 1;
+        existingSequenceNum = validProjectCount;
+        const oldDok = rows[i][9] || "";
+        if (oldDok.trim().startsWith("[")) {
+          try {
+            previousItems = JSON.parse(oldDok);
+          } catch {
+            previousItems = [];
+          }
+        }
+      }
     }
   }
 
+  const targetSequence = rowIndex > 0 ? existingSequenceNum : validProjectCount + 1;
+  const resolvedQcTitle = formatQcCode(targetSequence);
+  project.title = resolvedQcTitle;
+
   const rowValues = [
     project.projectId,
-    project.title,
+    resolvedQcTitle,
     project.date,
     project.status,
     project.receiptPhoto,
@@ -216,13 +384,314 @@ export async function saveProject(
       requestBody: { values: [rowValues] },
     });
   }
+
+  // === KALKULASI OTOMATIS PENGURANGAN STOK (JOB BOM + ADDITIONAL COMPONENT) ===
+  try {
+    const { jobBom } = await getAppSettings();
+    const newUsage = calculateRequiredStockFromItems(project.items, jobBom || {});
+    const oldUsage = rowIndex > 0 ? calculateRequiredStockFromItems(previousItems, jobBom || {}) : {};
+
+    const newJobCounts = countJobsFromItems(project.items);
+    const oldJobCounts = rowIndex > 0 ? countJobsFromItems(previousItems) : {};
+
+    const allJobNames = new Set([...Object.keys(newJobCounts), ...Object.keys(oldJobCounts)]);
+    const jobBreakdown: SystemAutoDetailPayload["jobBreakdown"] = [];
+
+    allJobNames.forEach((jName) => {
+      const diffCount = (newJobCounts[jName] || 0) - (oldJobCounts[jName] || 0);
+      const recipe = (jobBom && jobBom[jName]) || [];
+      if (diffCount !== 0 && recipe.length > 0) {
+        jobBreakdown.push({
+          jobName: jName,
+          multiplier: diffCount,
+          items: recipe.map((r) => ({
+            name: r.name,
+            category: r.category,
+            qtyPerJob: r.qtyPerJob,
+            subtotal: r.qtyPerJob * diffCount,
+          })),
+        });
+      }
+    });
+
+    const currentAdditionalList = extractAdditionalComponentsFromItems(project.items);
+    const additionalNotes: SystemAutoDetailPayload["additionalComponents"] = currentAdditionalList.map(
+      (ac) => ({
+        itemLabel: ac.itemLabel,
+        name: ac.name,
+        qty: ac.qty,
+      })
+    );
+
+    const allKeys = new Set([...Object.keys(newUsage), ...Object.keys(oldUsage)]);
+    const autoEntries: {
+      category: "module" | "komponen";
+      isNew: boolean;
+      stockId?: string;
+      name: string;
+      mode: "ADD" | "SUBTRACT" | "SET";
+      amount: number;
+    }[] = [];
+
+    allKeys.forEach((key) => {
+      const afterQty = newUsage[key]?.totalQty || 0;
+      const beforeQty = oldUsage[key]?.totalQty || 0;
+      const diff = afterQty - beforeQty;
+      const meta = newUsage[key] || oldUsage[key];
+
+      if (diff > 0 && meta) {
+        autoEntries.push({
+          category: meta.category,
+          isNew: false,
+          stockId: meta.stockId,
+          name: meta.name,
+          mode: "SUBTRACT",
+          amount: diff,
+        });
+      } else if (diff < 0 && meta) {
+        autoEntries.push({
+          category: meta.category,
+          isNew: false,
+          stockId: meta.stockId,
+          name: meta.name,
+          mode: "ADD",
+          amount: Math.abs(diff),
+        });
+      }
+    });
+
+    if (autoEntries.length > 0) {
+      const updatedResults = await batchUpdateStocks(
+        autoEntries,
+        resolvedQcTitle,
+        "System Auto",
+        true
+      );
+
+      const detailPayload: SystemAutoDetailPayload = {
+        projectId: project.projectId,
+        projectTitle: resolvedQcTitle,
+        jobBreakdown,
+        additionalComponents: additionalNotes,
+        componentTotals: updatedResults.map((resItem) => ({
+          stockId: resItem.stockId,
+          name: resItem.name,
+          category: resItem.category,
+          usedQty: -resItem.delta,
+          stockAfterTransaction: resItem.finalQty,
+        })),
+      };
+
+      const totalNetDelta = updatedResults.reduce((acc, r) => acc + r.delta, 0);
+      const categoriesInvolved = Array.from(new Set(updatedResults.map((r) => r.category)));
+      const summaryCategory =
+        categoriesInvolved.length === 1 ? categoriesInvolved[0] : "project";
+
+      const historyId = `HIS-AUTO-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const nowIso = new Date().toISOString();
+
+      await sheets.spreadsheets.values.append({
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${STOCK_HISTORY_TAB}!A:I`,
+        valueInputOption: "USER_ENTERED",
+        requestBody: {
+          values: [
+            [
+              historyId,
+              nowIso,
+              summaryCategory,
+              `${resolvedQcTitle} (${updatedResults.length} Item Terpakai)`,
+              totalNetDelta <= 0 ? "KELUAR" : "MASUK",
+              totalNetDelta.toString(),
+              "DETAIL",
+              `System Auto (${resolvedQcTitle})`,
+              JSON.stringify(detailPayload),
+            ],
+          ],
+        },
+      });
+    }
+  } catch (autoErr) {
+    console.error("Gagal menjalankan auto-deduct stok:", autoErr);
+  }
 }
 
-// Tambahkan / perbarui fungsi ini di lib/googleSheets.ts
+export async function deleteProjectAndRestoreStock(projectId: string) {
+  if (!SPREADSHEET_ID) throw new Error("GOOGLE_SHEET_ID missing");
+  const sheets = await getSheetsClient();
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: PROJECTS_RANGE,
+  });
+  const rows = res.data.values || [];
+
+  let targetRowIndexZeroBased = -1;
+  let validSequence = 0;
+  let targetTitle = "";
+  let targetItems: any[] = [];
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (r[0]) {
+      validSequence += 1;
+      if (r[0] === projectId) {
+        targetRowIndexZeroBased = i;
+        const rawTitle = (r[1] || "").trim();
+        targetTitle =
+          !rawTitle || /^QC\s*-\s*\d{1,2}\/\d{1,2}\/\d{2,4}$/i.test(rawTitle)
+            ? formatQcCode(validSequence)
+            : rawTitle;
+
+        const dokVal = r[9] || r[4] || "";
+        if (dokVal.trim().startsWith("[")) {
+          try {
+            targetItems = JSON.parse(dokVal);
+          } catch {
+            targetItems = [];
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  if (targetRowIndexZeroBased === -1) {
+    throw new Error("Project tidak ditemukan di database.");
+  }
+
+  // 1. Cari sheetId tab "Projects" untuk menghapus barisnya secara fisik
+  const spreadsheetMeta = await sheets.spreadsheets.get({
+    spreadsheetId: SPREADSHEET_ID,
+  });
+  const projectsSheet = (spreadsheetMeta.data.sheets || []).find(
+    (s) => s.properties?.title === "Projects"
+  );
+  const projectsSheetId = projectsSheet?.properties?.sheetId ?? 0;
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: {
+      requests: [
+        {
+          deleteDimension: {
+            range: {
+              sheetId: projectsSheetId,
+              dimension: "ROWS",
+              startIndex: targetRowIndexZeroBased,
+              endIndex: targetRowIndexZeroBased + 1,
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  // 2. Hitung seluruh stok yang terpakai (Job BOM + Additional Component) lalu kembalikan ke stok
+  try {
+    const { jobBom } = await getAppSettings();
+    const usedStockMap = calculateRequiredStockFromItems(targetItems, jobBom || {});
+    const jobCounts = countJobsFromItems(targetItems);
+    const additionalList = extractAdditionalComponentsFromItems(targetItems);
+
+    const jobBreakdown: SystemAutoDetailPayload["jobBreakdown"] = [];
+    Object.entries(jobCounts).forEach(([jName, count]) => {
+      const recipe = (jobBom && jobBom[jName]) || [];
+      if (count > 0 && recipe.length > 0) {
+        jobBreakdown.push({
+          jobName: jName,
+          multiplier: count,
+          items: recipe.map((r) => ({
+            name: r.name,
+            category: r.category,
+            qtyPerJob: r.qtyPerJob,
+            subtotal: r.qtyPerJob * count,
+          })),
+        });
+      }
+    });
+
+    const restoreEntries = Object.values(usedStockMap)
+      .filter((u) => u.totalQty > 0)
+      .map((u) => ({
+        category: u.category,
+        isNew: false,
+        stockId: u.stockId,
+        name: u.name,
+        mode: "ADD" as const,
+        amount: u.totalQty,
+      }));
+
+    if (restoreEntries.length > 0) {
+      const restoredResults = await batchUpdateStocks(
+        restoreEntries,
+        `${targetTitle} - Dihapus`,
+        "System Auto",
+        true
+      );
+
+      const detailPayload: SystemAutoDetailPayload = {
+        projectId,
+        projectTitle: targetTitle,
+        isRestore: true,
+        restoreReason: `Project card ${targetTitle} dihapus (Dibatalkan)`,
+        jobBreakdown,
+        additionalComponents: additionalList.map((ac) => ({
+          itemLabel: ac.itemLabel,
+          name: ac.name,
+          qty: ac.qty,
+        })),
+        componentTotals: restoredResults.map((resItem) => ({
+          stockId: resItem.stockId,
+          name: resItem.name,
+          category: resItem.category,
+          usedQty: -resItem.delta, // negatif artinya bertambah kembali (+)
+          stockAfterTransaction: resItem.finalQty,
+        })),
+      };
+
+      const totalRestoredQty = restoredResults.reduce((acc, r) => acc + r.delta, 0);
+      const categoriesInvolved = Array.from(new Set(restoredResults.map((r) => r.category)));
+      const summaryCategory =
+        categoriesInvolved.length === 1 ? categoriesInvolved[0] : "project";
+
+      const historyId = `HIS-RESTORE-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const nowIso = new Date().toISOString();
+
+      await sheets.spreadsheets.values.append({
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${STOCK_HISTORY_TAB}!A:I`,
+        valueInputOption: "USER_ENTERED",
+        requestBody: {
+          values: [
+            [
+              historyId,
+              nowIso,
+              summaryCategory,
+              `${targetTitle} — Pengembalian Stok (${restoredResults.length} Item)`,
+              "MASUK",
+              `+${totalRestoredQty}`,
+              "DETAIL",
+              `System Auto (${targetTitle} - Dihapus)`,
+              JSON.stringify(detailPayload),
+            ],
+          ],
+        },
+      });
+    }
+  } catch (restoreErr) {
+    console.error("Gagal mengembalikan stok saat menghapus project:", restoreErr);
+  }
+}
+
 export async function getAppSettings() {
   const defaultJobs = ["REWORK_160_150", "REPLACE_CONNECTOR", "ASSY_UART", "ASSY_TES_BOX", "RETURN"];
   const defaultNgReasons = ["SPEED MATI", "BLANK", "KOMPONEN KURANG"];
-  if (!SPREADSHEET_ID) return { jobs: defaultJobs, ngReasons: defaultNgReasons };
+  const defaultJobBom: JobBomMap = {};
+
+  if (!SPREADSHEET_ID) {
+    return { jobs: defaultJobs, ngReasons: defaultNgReasons, jobBom: defaultJobBom };
+  }
   const sheets = await getSheetsClient();
 
   try {
@@ -233,6 +702,7 @@ export async function getAppSettings() {
     const rows = res.data.values || [];
     let jobs = defaultJobs;
     let ngReasons = defaultNgReasons;
+    let jobBom = defaultJobBom;
 
     for (let i = 1; i < rows.length; i++) {
       if (rows[i][0] === "JOB_LIST") {
@@ -241,14 +711,17 @@ export async function getAppSettings() {
       if (rows[i][0] === "NG_REASON_LIST") {
         try { ngReasons = JSON.parse(rows[i][1]); } catch {}
       }
+      if (rows[i][0] === "JOB_BOM_MAP") {
+        try { jobBom = JSON.parse(rows[i][1]); } catch {}
+      }
     }
-    return { jobs, ngReasons };
+    return { jobs, ngReasons, jobBom };
   } catch {
-    return { jobs: defaultJobs, ngReasons: defaultNgReasons };
+    return { jobs: defaultJobs, ngReasons: defaultNgReasons, jobBom: defaultJobBom };
   }
 }
 
-export async function saveAppSettings(jobs: string[], ngReasons: string[]) {
+export async function saveAppSettings(jobs: string[], ngReasons: string[], jobBom?: JobBomMap) {
   if (!SPREADSHEET_ID) return;
   const sheets = await getSheetsClient();
   const res = await sheets.spreadsheets.values.get({
@@ -284,9 +757,11 @@ export async function saveAppSettings(jobs: string[], ngReasons: string[]) {
 
   await saveKey("JOB_LIST", JSON.stringify(jobs));
   await saveKey("NG_REASON_LIST", JSON.stringify(ngReasons));
+  if (jobBom !== undefined) {
+    await saveKey("JOB_BOM_MAP", JSON.stringify(jobBom));
+  }
 }
 
-// Wrapper agar fungsi lama tidak error
 export async function getJobSettings() {
   const settings = await getAppSettings();
   return settings.jobs;
@@ -294,5 +769,324 @@ export async function getJobSettings() {
 
 export async function saveJobSettings(jobs: string[]) {
   const settings = await getAppSettings();
-  await saveAppSettings(jobs, settings.ngReasons);
+  await saveAppSettings(jobs, settings.ngReasons, settings.jobBom);
+}
+
+// ============================================================================
+// FITUR CEK STOCK (MODULE & KOMPONEN) + HISTORY LOG
+// ============================================================================
+
+const STOCKS_TAB = "Stocks";
+const STOCK_HISTORY_TAB = "StockHistory";
+
+export interface StockItem {
+  id: string;
+  category: "module" | "komponen";
+  name: string;
+  quantity: number;
+  updatedAt: string;
+}
+
+export interface StockHistoryItem {
+  id: string;
+  timestamp: string;
+  category: "module" | "komponen" | "project";
+  itemName: string;
+  actionType: "MASUK" | "KELUAR" | "KOREKSI";
+  delta: number;
+  finalStock: number;
+  statusSource: string;
+  autoDetail?: SystemAutoDetailPayload | null;
+}
+
+async function ensureStockSheetsExist(sheets: any) {
+  if (!SPREADSHEET_ID) return;
+  try {
+    const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+    const existingTitles = (meta.data.sheets || []).map((s: any) => s.properties?.title);
+    const requests: any[] = [];
+
+    if (!existingTitles.includes(STOCKS_TAB)) {
+      requests.push({ addSheet: { properties: { title: STOCKS_TAB } } });
+    }
+    if (!existingTitles.includes(STOCK_HISTORY_TAB)) {
+      requests.push({ addSheet: { properties: { title: STOCK_HISTORY_TAB } } });
+    }
+
+    if (requests.length > 0) {
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: SPREADSHEET_ID,
+        requestBody: { requests },
+      });
+
+      if (!existingTitles.includes(STOCKS_TAB)) {
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: SPREADSHEET_ID,
+          range: `${STOCKS_TAB}!A1:E1`,
+          valueInputOption: "USER_ENTERED",
+          requestBody: { values: [["ID", "Kategori", "Nama Item", "Jumlah", "Last Updated"]] },
+        });
+      }
+
+      if (!existingTitles.includes(STOCK_HISTORY_TAB)) {
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: SPREADSHEET_ID,
+          range: `${STOCK_HISTORY_TAB}!A1:I1`,
+          valueInputOption: "USER_ENTERED",
+          requestBody: {
+            values: [["ID", "Waktu", "Kategori", "Nama Item", "Tipe", "Perubahan", "Stok Akhir", "Status Perubahan", "DetailJSON"]],
+          },
+        });
+      }
+    }
+  } catch (err) {
+    console.error("Error ensureStockSheetsExist:", err);
+  }
+}
+
+export async function getStocksAndHistory(): Promise<{
+  stocks: StockItem[];
+  history: StockHistoryItem[];
+}> {
+  if (!SPREADSHEET_ID) return { stocks: [], history: [] };
+  const sheets = await getSheetsClient();
+  await ensureStockSheetsExist(sheets);
+
+  try {
+    const [stockRes, historyRes] = await Promise.all([
+      sheets.spreadsheets.values.get({
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${STOCKS_TAB}!A:E`,
+      }),
+      sheets.spreadsheets.values.get({
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${STOCK_HISTORY_TAB}!A:I`,
+      }),
+    ]);
+
+    const stockRows = stockRes.data.values || [];
+    const stocks: StockItem[] = [];
+    for (let i = 1; i < stockRows.length; i++) {
+      const r = stockRows[i];
+      if (r[0] && r[2]) {
+        stocks.push({
+          id: r[0],
+          category: r[1] === "module" ? "module" : "komponen",
+          name: r[2],
+          quantity: parseInt(r[3]) || 0,
+          updatedAt: r[4] || new Date().toISOString(),
+        });
+      }
+    }
+
+    const historyRows = historyRes.data.values || [];
+    const rawHistory: StockHistoryItem[] = [];
+    for (let i = 1; i < historyRows.length; i++) {
+      const r = historyRows[i];
+      if (r[0]) {
+        let parsedDetail: SystemAutoDetailPayload | null = null;
+        if (r[8] && r[8].trim().startsWith("{")) {
+          try {
+            parsedDetail = JSON.parse(r[8]);
+          } catch {
+            parsedDetail = null;
+          }
+        }
+
+        rawHistory.push({
+          id: r[0],
+          timestamp: r[1] || "",
+          category: (r[2] === "module" ? "module" : r[2] === "project" ? "project" : "komponen"),
+          itemName: r[3] || "",
+          actionType: (r[4] as any) || "MASUK",
+          delta: parseInt(r[5]) || 0,
+          finalStock: parseInt(r[6]) || 0,
+          statusSource: r[7] || "Manual Edit",
+          autoDetail: parsedDetail,
+        });
+      }
+    }
+
+    const groupedHistory: StockHistoryItem[] = [];
+    const legacyAutoGroups: { [groupKey: string]: StockHistoryItem } = {};
+
+    for (const item of rawHistory) {
+      const isSystem = item.statusSource.toLowerCase().includes("system");
+      if (isSystem && !item.autoDetail) {
+        const minuteKey = `${item.timestamp.slice(0, 16)}::${item.statusSource}`;
+        if (!legacyAutoGroups[minuteKey]) {
+          const projectTitle = item.statusSource.replace(/^System Auto\s*\(?|\)?$/gi, "") || "Project QC";
+          legacyAutoGroups[minuteKey] = {
+            ...item,
+            category: "project",
+            itemName: `${projectTitle}`,
+            autoDetail: {
+              projectId: "",
+              projectTitle,
+              jobBreakdown: [],
+              additionalComponents: [],
+              componentTotals: [],
+            },
+          };
+          groupedHistory.push(legacyAutoGroups[minuteKey]);
+        }
+
+        const grp = legacyAutoGroups[minuteKey];
+        grp.autoDetail!.componentTotals.push({
+          stockId: "",
+          name: item.itemName,
+          category: item.category === "module" ? "module" : "komponen",
+          usedQty: Math.abs(item.delta),
+          stockAfterTransaction: item.finalStock,
+        });
+        grp.itemName = `${grp.autoDetail!.projectTitle} (${grp.autoDetail!.componentTotals.length} Item Terpakai)`;
+      } else {
+        groupedHistory.push(item);
+      }
+    }
+
+    return { stocks, history: groupedHistory.reverse() };
+  } catch (error) {
+    console.error("Error getStocksAndHistory:", error);
+    return { stocks: [], history: [] };
+  }
+}
+
+export async function batchUpdateStocks(
+  entries: {
+    category: "module" | "komponen";
+    isNew: boolean;
+    stockId?: string;
+    name: string;
+    mode: "ADD" | "SUBTRACT" | "SET";
+    amount: number;
+  }[],
+  actor: string,
+  sourceType: "Manual Edit" | "System Auto" = "Manual Edit",
+  skipIndividualHistory = false
+) {
+  if (!SPREADSHEET_ID) throw new Error("GOOGLE_SHEET_ID missing");
+  const sheets = await getSheetsClient();
+  await ensureStockSheetsExist(sheets);
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${STOCKS_TAB}!A:E`,
+  });
+  const rows = res.data.values || [];
+
+  const nowIso = new Date().toISOString();
+  const newStockRows: any[][] = [];
+  const historyRowsToAppend: any[][] = [];
+  const updatedResults: {
+    stockId: string;
+    name: string;
+    category: "module" | "komponen";
+    delta: number;
+    finalQty: number;
+  }[] = [];
+
+  for (const entry of entries) {
+    const cleanName = entry.name.trim();
+    if (!cleanName) continue;
+
+    let foundRowIndex = -1;
+    let existingId = "";
+    let currentQty = 0;
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      const sameCategory = r[1] === entry.category;
+      const sameId = entry.stockId && r[0] === entry.stockId;
+      const sameName = r[2] && r[2].trim().toLowerCase() === cleanName.toLowerCase();
+
+      if (sameCategory && (sameId || sameName)) {
+        foundRowIndex = i + 1;
+        existingId = r[0];
+        currentQty = parseInt(r[3]) || 0;
+        break;
+      }
+    }
+
+    if (foundRowIndex === -1 && sourceType === "System Auto") continue;
+
+    let finalQty = currentQty;
+    if (entry.mode === "ADD") {
+      finalQty = currentQty + Math.max(0, entry.amount);
+    } else if (entry.mode === "SUBTRACT") {
+      finalQty = Math.max(0, currentQty - Math.max(0, entry.amount));
+    } else if (entry.mode === "SET") {
+      finalQty = Math.max(0, entry.amount);
+    }
+
+    const delta = finalQty - currentQty;
+
+    if (foundRowIndex > 0 && delta === 0) continue;
+
+    const actionType: "MASUK" | "KELUAR" | "KOREKSI" =
+      entry.mode === "SET" ? "KOREKSI" : delta >= 0 ? "MASUK" : "KELUAR";
+
+    const itemId = existingId || `STK-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    if (foundRowIndex > 0) {
+      rows[foundRowIndex - 1] = [itemId, entry.category, cleanName, finalQty.toString(), nowIso];
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${STOCKS_TAB}!A${foundRowIndex}:E${foundRowIndex}`,
+        valueInputOption: "USER_ENTERED",
+        requestBody: {
+          values: [[itemId, entry.category, cleanName, finalQty.toString(), nowIso]],
+        },
+      });
+    } else {
+      const newRow = [itemId, entry.category, cleanName, finalQty.toString(), nowIso];
+      rows.push(newRow);
+      newStockRows.push(newRow);
+    }
+
+    updatedResults.push({
+      stockId: itemId,
+      name: cleanName,
+      category: entry.category,
+      delta,
+      finalQty,
+    });
+
+    if (!skipIndividualHistory) {
+      const historyId = `HIS-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const statusLabel = `${sourceType} (${actor})`;
+
+      historyRowsToAppend.push([
+        historyId,
+        nowIso,
+        entry.category,
+        cleanName,
+        actionType,
+        delta > 0 ? `+${delta}` : `${delta}`,
+        finalQty.toString(),
+        statusLabel,
+        "",
+      ]);
+    }
+  }
+
+  if (newStockRows.length > 0) {
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${STOCKS_TAB}!A:E`,
+      valueInputOption: "USER_ENTERED",
+      requestBody: { values: newStockRows },
+    });
+  }
+
+  if (historyRowsToAppend.length > 0) {
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${STOCK_HISTORY_TAB}!A:I`,
+      valueInputOption: "USER_ENTERED",
+      requestBody: { values: historyRowsToAppend },
+    });
+  }
+
+  return updatedResults;
 }

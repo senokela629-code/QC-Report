@@ -1,0 +1,34 @@
+import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { getStocksAndHistory, batchUpdateStocks } from "@/lib/googleSheets";
+
+export async function GET() {
+  try {
+    const data = await getStocksAndHistory();
+    return NextResponse.json({ success: true, ...data });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const session = await getServerSession();
+    const body = await request.json();
+    const { entries, sourceType } = body;
+
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return NextResponse.json(
+        { success: false, error: "Data stok tidak boleh kosong." },
+        { status: 400 }
+      );
+    }
+
+    const actor = session?.user?.email || session?.user?.name || "admin";
+    await batchUpdateStocks(entries, actor, sourceType || "Manual Edit");
+
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
