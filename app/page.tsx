@@ -4,10 +4,11 @@ import { useSession, signIn, signOut } from "next-auth/react";
 import { useState, useEffect } from "react";
 import {
   ShieldCheck, LogOut, UserCheck, Plus, Trash2,
-  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench
+  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench, Calculator
 } from "lucide-react";
 import MenuProject, { Project } from "./menu_project";
 import MenuStock from "./menu_stock";
+import MenuEstimasi from "./menu_estimasi";
 
 interface JobBomItem {
   stockId: string;
@@ -31,7 +32,7 @@ export default function Home() {
   const { data: session, status } = useSession();
   const userRole = (session?.user as any)?.role || "observer";
 
-  const [activeTab, setActiveTab] = useState<"projects" | "stock">("projects");
+  const [activeTab, setActiveTab] = useState<"projects" | "stock" | "estimasi">("projects");
   const [theme, setTheme] = useState<"light" | "soft">("light");
 
   // State Data Project & Settings
@@ -336,16 +337,22 @@ export default function Home() {
         <div className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white rounded-2xl p-6 mb-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <h1 className="text-2xl md:text-3xl font-black mb-2 tracking-tight">
-              {activeTab === "projects" ? "Dashboard QC Project" : "Monitoring Stock Module & Komponen"}
+              {activeTab === "projects"
+                ? "Dashboard QC Project"
+                : activeTab === "stock"
+                ? "Monitoring Stock Module & Komponen"
+                : "Estimasi Kebutuhan Komponen"}
             </h1>
             <p className="text-slate-300 text-sm max-w-2xl leading-relaxed">
               {activeTab === "projects"
                 ? userRole === "observer"
                   ? "Selamat datang! Anda dapat memantau kategori QC per tanggal beserta detail hasil pemeriksaan produk secara transparan."
                   : "Halo Admin! Buat project baru, upload foto dokumentasi QC, dan kelola status pengiriman barang dengan mudah."
-                : userRole === "observer"
-                ? "Pantau ketersediaan stok module dan komponen secara real-time beserta riwayat keluar-masuk barang."
-                : "Kelola stok masuk module & komponen (satuan maupun batch) dengan pencatatan riwayat perubahan otomatis."}
+                : activeTab === "stock"
+                ? userRole === "observer"
+                  ? "Pantau ketersediaan stok module dan komponen secara real-time beserta riwayat keluar-masuk barang."
+                  : "Kelola stok masuk module & komponen (satuan maupun batch) dengan pencatatan riwayat perubahan otomatis."
+                : "Simulasi kebutuhan komponen & module berdasarkan jenis job dan jumlah order, lalu bandingkan langsung dengan sisa stok terkini."}
             </p>
           </div>
 
@@ -393,6 +400,21 @@ export default function Home() {
             <Layers size={16} />
             <span>Cek Stock (Module & Komponen)</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("estimasi")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+              activeTab === "estimasi"
+                ? "bg-indigo-600 text-white shadow-sm"
+                : isSoft
+                ? "text-slate-300 hover:bg-[#2a3245]"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Calculator size={16} />
+            <span>Estimasi</span>
+          </button>
         </div>
 
         {/* RENDER MENU TERPISAH */}
@@ -409,8 +431,10 @@ export default function Home() {
             isCreateModalOpen={isCreateProjectOpen}
             setIsCreateModalOpen={setIsCreateProjectOpen}
           />
-        ) : (
+        ) : activeTab === "stock" ? (
           <MenuStock userRole={userRole} theme={theme} />
+        ) : (
+          <MenuEstimasi jobList={jobList} jobBom={jobBom} theme={theme} />
         )}
       </div>
 
