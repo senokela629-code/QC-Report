@@ -561,9 +561,11 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                     return (
                       <div
                         key={item.id}
-                        className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${subBg} ${
-                          isDeletingThis ? "opacity-50 pointer-events-none" : ""
-                        }`}
+                        className={`p-3 rounded-xl border transition ${subBg} ${
+                          isEditingThis
+                            ? "flex flex-col sm:flex-row sm:items-center gap-2.5"
+                            : "flex items-center justify-between gap-2.5"
+                        } ${isDeletingThis ? "opacity-50 pointer-events-none" : ""}`}
                       >
                         {isEditingThis ? (
                           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full">
@@ -613,16 +615,16 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                           </div>
                         ) : (
                           <>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className={`font-bold text-sm truncate ${textColor}`}>{item.name}</div>
-                              <div className={`text-[11px] ${mutedText}`}>
+                              <div className={`text-[11px] truncate ${mutedText}`}>
                                 Update: {new Date(item.updatedAt).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                               <span
-                                className={`px-3 py-1 rounded-xl text-xs font-black border ${
+                                className={`px-2.5 sm:px-3 py-1 rounded-xl text-xs sm:text-[13px] font-black border whitespace-nowrap ${
                                   isLowStock
                                     ? isSoft
                                       ? "bg-rose-950/70 text-rose-300 border-rose-800"
@@ -636,7 +638,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                               </span>
 
                               {(userRole === "admin" || userRole === "super_admin") && (
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-0.5 sm:gap-1">
                                   <button
                                     type="button"
                                     onClick={() => {
