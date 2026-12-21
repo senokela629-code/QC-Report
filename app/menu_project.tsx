@@ -3,8 +3,9 @@
 import { useState, useEffect } from "react";
 import {
   Upload, Plus, Trash2, Edit, CheckCircle, XCircle, Calendar,
-  Package, ArrowRight, Image as ImageIcon, Camera, X, Info, Loader2
+  Package, ArrowRight, Image as ImageIcon, Camera, X, Info, Loader2, PenTool
 } from "lucide-react";
+import PhotoAnnotatorModal from "./components/PhotoAnnotatorModal";
 
 export interface AdditionalComponentEntry {
   stockId: string;
@@ -61,7 +62,6 @@ interface MenuProjectProps {
   setIsCreateModalOpen: (open: boolean) => void;
 }
 
-// Helper: Tentukan Type otomatis dari pilihan Job
 function deriveTypeFromJobs(jobs: string[] = [], fallback = "AE"): string {
   if (jobs.includes("REWORK_AE")) return "AE";
   if (jobs.includes("REWORK_BA")) return "BA";
@@ -87,6 +87,14 @@ export default function MenuProject({
   const [availableComponents, setAvailableComponents] = useState<StockComponentOption[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
+
+  // State modal coretan / anotasi foto
+  const [annotatorTarget, setAnnotatorTarget] = useState<{
+    type: "item" | "receipt";
+    index?: number;
+    src: string;
+    title: string;
+  } | null>(null);
 
   const [qcItems, setQcItems] = useState<QCItem[]>([
     {
@@ -140,7 +148,6 @@ export default function MenuProject({
     return `QC-${String(maxNum + 1).padStart(2, "0")}`;
   };
 
-  // Kompresi gambar maks 800x800 px dengan kualitas 60% (0.6) sesuai standar Google Sheets
   const compressImage = (file: File): Promise<string> => {
     return new Promise((resolve) => {
       const reader = new FileReader();
@@ -362,7 +369,6 @@ export default function MenuProject({
       if (currentJobs.includes(job)) {
         currentJobs = currentJobs.filter((j) => j !== job);
       } else {
-        // Pastikan REWORK_AE dan REWORK_BA tidak tercentang bersamaan
         if (job === "REWORK_AE") {
           currentJobs = currentJobs.filter((j) => j !== "REWORK_BA");
         } else if (job === "REWORK_BA") {
@@ -399,6 +405,23 @@ export default function MenuProject({
       setReceiptPhoto(compressedStr);
     }
     e.target.value = "";
+  };
+
+  const handleSaveAnnotatedPhoto = (annotatedDataUrl: string) => {
+    if (!annotatorTarget) return;
+    if (annotatorTarget.type === "receipt") {
+      setReceiptPhoto(annotatedDataUrl);
+    } else if (annotatorTarget.type === "item" && typeof annotatorTarget.index === "number") {
+      setQcItems((prev) => {
+        const updated = [...prev];
+        updated[annotatorTarget.index!] = {
+          ...updated[annotatorTarget.index!],
+          photo: annotatedDataUrl,
+        };
+        return updated;
+      });
+    }
+    setAnnotatorTarget(null);
   };
 
   const handleSaveProject = async () => {
@@ -513,7 +536,6 @@ export default function MenuProject({
 
         {isLegendOpen && (
           <div className={`space-y-4 pt-3 border-t text-xs animate-fadeIn ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
-            {/* Baris 1: Status QC */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
               <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
                 Status QC
@@ -532,7 +554,6 @@ export default function MenuProject({
               </div>
             </div>
 
-            {/* Baris 2: Alasan Kendala (NG) */}
             <div className={`grid grid-cols-1 md:grid-cols-12 gap-2 items-start pt-2 border-t ${isSoft ? "border-slate-700/70" : "border-slate-100/80"}`}>
               <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] pt-1 ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
                 Alasan Kendala (NG)
@@ -557,7 +578,6 @@ export default function MenuProject({
               </div>
             </div>
 
-            {/* Baris 3: Model Type */}
             <div className={`grid grid-cols-1 md:grid-cols-12 gap-2 items-center pt-2 border-t ${isSoft ? "border-slate-700/70" : "border-slate-100/80"}`}>
               <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
                 Model Type
@@ -623,7 +643,6 @@ export default function MenuProject({
                   isDeletingThis ? "opacity-50 pointer-events-none" : ""
                 }`}
               >
-                {/* Header Card Project */}
                 <div className={`p-5 border-b flex items-start justify-between ${isSoft ? "border-slate-700/60" : "border-slate-100"}`}>
                   <div>
                     <h3 className={`font-extrabold text-lg group-hover:text-indigo-400 transition ${textColor}`}>
@@ -649,7 +668,6 @@ export default function MenuProject({
                   </span>
                 </div>
 
-                {/* Preview Foto Grid */}
                 <div className={`p-4 grid grid-cols-4 gap-2 ${isSoft ? "bg-[#1a1f2c]/60" : "bg-slate-50/50"}`}>
                   {proj.items.slice(0, 4).map((item, idx) => (
                     <div key={idx} className={`aspect-square rounded-lg overflow-hidden relative border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-200"}`}>
@@ -674,7 +692,6 @@ export default function MenuProject({
 
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div className="space-y-3 mb-4">
-                    {/* Grid Ringkasan Total, Good, Not Good */}
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className={`p-2 rounded-xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
                         <div className={`text-[10px] uppercase font-bold ${mutedText}`}>Total</div>
@@ -690,7 +707,6 @@ export default function MenuProject({
                       </div>
                     </div>
 
-                    {/* Rekapitulasi Job */}
                     <div className={`border p-2.5 rounded-xl ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-indigo-50/50 border-indigo-100"}`}>
                       <div className={`text-[10px] uppercase font-bold mb-1.5 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>Rekap Job:</div>
                       {Object.keys(jobCounts).length === 0 ? (
@@ -782,7 +798,7 @@ export default function MenuProject({
                     <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>
                       Upload Resi Paket {projectStatus.includes("Pengiriman") && <span className="text-indigo-500 font-bold">(Opsional)</span>}
                     </label>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
                       <label className={`cursor-pointer border hover:border-indigo-500 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition shadow-2xs ${
                         isSoft ? "bg-[#222834] border-slate-600 text-slate-200" : "bg-white border-slate-300 text-slate-700"
                       }`}>
@@ -799,15 +815,33 @@ export default function MenuProject({
                 </div>
 
                 {receiptPhoto && (
-                  <div className="mt-2 relative w-32 h-20 rounded-xl overflow-hidden border border-slate-400">
-                    <img src={receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
+                  <div className="mt-2 flex items-center gap-3 flex-wrap">
+                    <div className="relative w-32 h-20 rounded-xl overflow-hidden border border-slate-400">
+                      <img src={receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => setReceiptPhoto("")}
+                        className="absolute top-1 right-1 bg-red-600 text-white p-1 rounded-full text-xs shadow"
+                        title="Hapus foto resi"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
                     <button
                       type="button"
                       disabled={isSaving}
-                      onClick={() => setReceiptPhoto("")}
-                      className="absolute top-1 right-1 bg-red-600 text-white p-1 rounded-full text-xs shadow"
+                      onClick={() =>
+                        setAnnotatorTarget({
+                          type: "receipt",
+                          src: receiptPhoto,
+                          title: "Tandai / Coret Foto Resi",
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 shadow-xs transition"
                     >
-                      <X size={12} />
+                      <PenTool size={13} />
+                      <span>Tandai / Coret</span>
                     </button>
                   </div>
                 )}
@@ -845,13 +879,7 @@ export default function MenuProject({
                           isSoft ? "bg-[#222834] border-slate-600" : "bg-slate-100 border-slate-300"
                         }`}>
                           {item.photo ? (
-                            <>
-                              <img src={item.photo} alt={`Preview ${index}`} className="w-full h-full object-cover" />
-                              <label className="absolute inset-0 bg-black/50 text-white flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition cursor-pointer text-xs font-bold">
-                                <Camera size={16} /> Ganti Foto
-                                <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
-                              </label>
-                            </>
+                            <img src={item.photo} alt={`Preview ${index}`} className="w-full h-full object-cover" />
                           ) : (
                             <label className="cursor-pointer flex flex-col items-center justify-center p-4 text-center w-full h-full hover:opacity-80 transition">
                               <Camera size={28} className="text-slate-400 mb-1" />
@@ -861,6 +889,34 @@ export default function MenuProject({
                             </label>
                           )}
                         </div>
+
+                        {item.photo && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() =>
+                                setAnnotatorTarget({
+                                  type: "item",
+                                  index,
+                                  src: item.photo,
+                                  title: `Tandai / Coret Foto #${item.id}`,
+                                })
+                              }
+                              className="py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center justify-center gap-1 transition shadow-2xs"
+                            >
+                              <PenTool size={12} /> Coret
+                            </button>
+                            <label className={`cursor-pointer py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 border transition ${
+                              isSoft
+                                ? "bg-[#222834] border-slate-600 text-slate-200 hover:bg-slate-700"
+                                : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+                            }`}>
+                              <Camera size={12} /> Ganti
+                              <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
+                            </label>
+                          </div>
+                        )}
                       </div>
 
                       {/* Kolom 2: Check Job */}
@@ -884,7 +940,6 @@ export default function MenuProject({
 
                       {/* Kolom 3: Option QC, Alasan Not Good, Komponen Kurang, dan Additional Component */}
                       <div className="flex flex-col gap-3">
-                        {/* Selector Option QC */}
                         <div className="flex flex-col gap-1.5">
                           <label className={`text-xs font-bold ${textColor}`}>Option QC *</label>
                           <div className="grid grid-cols-2 gap-2">
@@ -919,7 +974,6 @@ export default function MenuProject({
                           </div>
                         </div>
 
-                        {/* Alasan Not Good */}
                         {item.optionQC === "Not Good" && (
                           <div className={`border rounded-xl p-3 space-y-2 ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-rose-50 border-rose-200"}`}>
                             <span className={`text-[11px] font-bold block ${isSoft ? "text-rose-300" : "text-rose-800"}`}>Alasan Not Good:</span>
@@ -949,7 +1003,6 @@ export default function MenuProject({
                           </div>
                         )}
 
-                        {/* Kotak Komponen Kurang */}
                         <div className={`border rounded-xl p-3 space-y-2 ${isSoft ? "bg-amber-950/40 border-amber-800" : "bg-amber-50 border-amber-200"}`}>
                           <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${isSoft ? "text-amber-300" : "text-amber-900"}`}>
                             <input
@@ -975,7 +1028,6 @@ export default function MenuProject({
                           )}
                         </div>
 
-                        {/* Kotak Additional Component */}
                         <div className={`border rounded-xl p-3 space-y-2.5 ${isSoft ? "bg-indigo-950/40 border-indigo-800" : "bg-indigo-50/70 border-indigo-200"}`}>
                           <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${isSoft ? "text-indigo-300" : "text-indigo-900"}`}>
                             <input
@@ -1298,6 +1350,16 @@ export default function MenuProject({
           </div>
         </div>
       )}
+
+      {/* MODAL ANOTASI / CORET FOTO */}
+      <PhotoAnnotatorModal
+        isOpen={Boolean(annotatorTarget)}
+        imageSrc={annotatorTarget?.src || ""}
+        title={annotatorTarget?.title}
+        theme={theme}
+        onClose={() => setAnnotatorTarget(null)}
+        onSave={handleSaveAnnotatedPhoto}
+      />
     </div>
   );
 }
