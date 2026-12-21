@@ -21,7 +21,8 @@ export async function uploadBase64ToR2(base64Data: string, fileName: string): Pr
     const accessKeyId = process.env.R2_ACCESS_KEY_ID || "";
     const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY || "";
     const bucketName = process.env.R2_BUCKET_NAME || "gr-qc-storage";
-    const publicUrl = process.env.R2_PUBLIC_URL || "https://pub-0552fe00fad94e599e35172077c85640.r2.dev";
+    const publicUrl =
+      process.env.R2_PUBLIC_URL || "https://monitoring-photo.senokela629.workers.dev";
 
     const s3 = new S3Client({
       region: "auto",
