@@ -389,6 +389,7 @@ export default function MenuProject({
         return updated;
       });
     }
+    e.target.value = "";
   };
 
   const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -397,6 +398,7 @@ export default function MenuProject({
       const compressedStr = await compressImage(file);
       setReceiptPhoto(compressedStr);
     }
+    e.target.value = "";
   };
 
   const handleSaveProject = async () => {
@@ -847,7 +849,7 @@ export default function MenuProject({
                               <img src={item.photo} alt={`Preview ${index}`} className="w-full h-full object-cover" />
                               <label className="absolute inset-0 bg-black/50 text-white flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition cursor-pointer text-xs font-bold">
                                 <Camera size={16} /> Ganti Foto
-                                <input type="file" accept="image/*" capture="environment" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
+                                <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
                               </label>
                             </>
                           ) : (
@@ -855,7 +857,7 @@ export default function MenuProject({
                               <Camera size={28} className="text-slate-400 mb-1" />
                               <span className={`text-xs font-bold ${textColor}`}>Ambil / Upload Foto</span>
                               <span className={`text-[10px] ${mutedText}`}>Galeri atau Kamera</span>
-                              <input type="file" accept="image/*" capture="environment" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
+                              <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
                             </label>
                           )}
                         </div>
