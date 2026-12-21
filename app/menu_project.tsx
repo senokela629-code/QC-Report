@@ -1176,13 +1176,14 @@ export default function MenuProject({
         </div>
       )}
 
-      {/* MODAL DETAIL PROJECT */}
+            {/* MODAL DETAIL PROJECT */}
       {selectedProject && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className={`rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto border ${cardBg}`}>
-            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
-              <div>
-                <h3 className="font-extrabold text-lg">{selectedProject.title}</h3>
+            {/* Header Modal Detail */}
+            <div className={`px-6 py-4 flex items-center justify-between gap-4 shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
+              <div className="min-w-0">
+                <h3 className="font-extrabold text-lg truncate">{selectedProject.title}</h3>
                 <span className={`text-xs ${isSoft ? "text-slate-400" : "text-slate-300"}`}>
                   {userRole === "super_admin" && (
                     <>Dibuat oleh: {selectedProject.createdBy} &bull; </>
@@ -1190,14 +1191,36 @@ export default function MenuProject({
                   {new Date(selectedProject.date).toLocaleDateString("id-ID", { dateStyle: "long" })}
                 </span>
               </div>
-              <button
-                onClick={() => setSelectedProject(null)}
-                className={`p-1 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-400 hover:text-white"}`}
-              >
-                <X size={20} />
-              </button>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                {(userRole === "admin" || userRole === "super_admin") && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const projToEdit = selectedProject;
+                      setSelectedProject(null);
+                      handleOpenEditProject(projToEdit, e);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-sm transition"
+                    title="Edit Project ini"
+                  >
+                    <Edit size={14} />
+                    <span>Edit</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedProject(null)}
+                  className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-400 hover:text-white hover:bg-white/10"}`}
+                  title="Tutup"
+                >
+                  <X size={20} />
+                </button>
+              </div>
             </div>
 
+            {/* Body Modal Detail */}
             <div className="p-6 overflow-y-auto space-y-6 flex-1">
               <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
                 <div>
@@ -1339,10 +1362,44 @@ export default function MenuProject({
               </div>
             </div>
 
-            <div className={`px-6 py-4 border-t flex items-center justify-end shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+            {/* Footer Modal Detail: Ringkasan Total, Good, Not Good + Tombol Tutup */}
+            <div className={`px-6 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className={`px-3 py-1.5 rounded-xl font-bold border flex items-center gap-1.5 ${
+                  isSoft
+                    ? "bg-[#222834] border-slate-700 text-slate-200"
+                    : "bg-white border-slate-200 text-slate-700 shadow-2xs"
+                }`}>
+                  <Package size={13} className="text-indigo-500" />
+                  <span>Total:</span>
+                  <strong className={`font-black ${textColor}`}>{selectedProject.totalPcs}</strong>
+                </span>
+
+                <span className={`px-3 py-1.5 rounded-xl font-bold border flex items-center gap-1.5 ${
+                  isSoft
+                    ? "bg-emerald-950/50 border-emerald-800/80 text-emerald-300"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                }`}>
+                  <CheckCircle size={13} className="text-emerald-500" />
+                  <span>Good:</span>
+                  <strong className="font-black text-emerald-500">{selectedProject.summaryGood}</strong>
+                </span>
+
+                <span className={`px-3 py-1.5 rounded-xl font-bold border flex items-center gap-1.5 ${
+                  isSoft
+                    ? "bg-rose-950/50 border-rose-800/80 text-rose-300"
+                    : "bg-rose-50 border-rose-200 text-rose-800"
+                }`}>
+                  <XCircle size={13} className="text-rose-500" />
+                  <span>Not Good:</span>
+                  <strong className="font-black text-rose-500">{selectedProject.summaryNG}</strong>
+                </span>
+              </div>
+
               <button
+                type="button"
                 onClick={() => setSelectedProject(null)}
-                className={`px-5 py-2 rounded-xl text-xs font-bold transition ${isSoft ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700" : "bg-slate-800 hover:bg-slate-900 text-white"}`}
+                className={`px-5 py-2 rounded-xl text-xs font-bold transition ml-auto ${isSoft ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700" : "bg-slate-800 hover:bg-slate-900 text-white"}`}
               >
                 Tutup
               </button>
@@ -1350,6 +1407,7 @@ export default function MenuProject({
           </div>
         </div>
       )}
+
 
       {/* MODAL ANOTASI / CORET FOTO */}
       <PhotoAnnotatorModal
