@@ -1090,3 +1090,186 @@ export async function batchUpdateStocks(
 
   return updatedResults;
 }
+
+export async function renameOrUpdateStockItem(
+  stockId: string,
+  newName: string,
+  newQty: number,
+  actor: string
+) {
+  if (!SPREADSHEET_ID) throw new Error("GOOGLE_SHEET_ID missing");
+  const cleanName = newName.trim();
+  if (!cleanName) throw new Error("Nama item tidak boleh kosong.");
+  const finalQty = Math.max(0, Math.floor(newQty));
+
+  const sheets = await getSheetsClient();
+  await ensureStockSheetsExist(sheets);
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${STOCKS_TAB}!A:E`,
+  });
+  const rows = res.data.values || [];
+
+  let targetRowIndex = -1;
+  let oldName = "";
+  let oldQty = 0;
+  let category: "module" | "komponen" = "komponen";
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (r[0] === stockId) {
+      targetRowIndex = i + 1;
+      category = r[1] === "module" ? "module" : "komponen";
+      oldName = (r[2] || "").trim();
+      oldQty = parseInt(r[3]) || 0;
+      break;
+    }
+  }
+
+  if (targetRowIndex === -1) {
+    throw new Error("Item stok tidak ditemukan.");
+  }
+
+  // Cegah duplikasi nama pada kategori yang sama
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (
+      r[0] !== stockId &&
+      r[1] === category &&
+      (r[2] || "").trim().toLowerCase() === cleanName.toLowerCase()
+    ) {
+      throw new Error(`Nama "${cleanName}" sudah digunakan pada kategori ${category}.`);
+    }
+  }
+
+  const nameChanged = oldName !== cleanName;
+  const qtyChanged = oldQty !== finalQty;
+  if (!nameChanged && !qtyChanged) return;
+
+  const nowIso = new Date().toISOString();
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${STOCKS_TAB}!A${targetRowIndex}:E${targetRowIndex}`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [[stockId, category, cleanName, finalQty.toString(), nowIso]],
+    },
+  });
+
+  const delta = finalQty - oldQty;
+  const historyId = `HIS-EDIT-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  const historyLabel = nameChanged ? `${oldName} → ${cleanName}` : cleanName;
+  const statusLabel = nameChanged
+    ? `Manual Edit Nama (${actor})`
+    : `Manual Edit (${actor})`;
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${STOCK_HISTORY_TAB}!A:I`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [
+        [
+          historyId,
+          nowIso,
+          category,
+          historyLabel,
+          "KOREKSI",
+          delta > 0 ? `+${delta}` : `${delta}`,
+          finalQty.toString(),
+          statusLabel,
+          "",
+        ],
+      ],
+    },
+  });
+}
+
+export async function deleteStockItem(stockId: string, actor: string) {
+  if (!SPREADSHEET_ID) throw new Error("GOOGLE_SHEET_ID missing");
+  const sheets = await getSheetsClient();
+  await ensureStockSheetsExist(sheets);
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${STOCKS_TAB}!A:E`,
+  });
+  const rows = res.data.values || [];
+
+  let targetRowIndexZeroBased = -1;
+  let itemName = "";
+  let currentQty = 0;
+  let category: "module" | "komponen" = "komponen";
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (r[0] === stockId) {
+      targetRowIndexZeroBased = i;
+      category = r[1] === "module" ? "module" : "komponen";
+      itemName = (r[2] || "").trim();
+      currentQty = parseInt(r[3]) || 0;
+      break;
+    }
+  }
+
+  if (targetRowIndexZeroBased === -1) {
+    throw new Error("Item stok tidak ditemukan.");
+  }
+
+  // Ambil sheetId tab Stocks untuk hapus baris secara fisik
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId: SPREADSHEET_ID,
+  });
+  const stocksSheet = (meta.data.sheets || []).find(
+    (s) => s.properties?.title === STOCKS_TAB
+  );
+  const stocksSheetId = stocksSheet?.properties?.sheetId;
+  if (stocksSheetId === undefined) {
+    throw new Error("Sheet Stocks tidak ditemukan.");
+  }
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: {
+      requests: [
+        {
+          deleteDimension: {
+            range: {
+              sheetId: stocksSheetId,
+              dimension: "ROWS",
+              startIndex: targetRowIndexZeroBased,
+              endIndex: targetRowIndexZeroBased + 1,
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  // Catat penghapusan ke Audit Log
+  const historyId = `HIS-DEL-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  const nowIso = new Date().toISOString();
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${STOCK_HISTORY_TAB}!A:I`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [
+        [
+          historyId,
+          nowIso,
+          category,
+          `${itemName} (Dihapus)`,
+          "KELUAR",
+          currentQty > 0 ? `-${currentQty}` : "0",
+          "0",
+          `Manual Delete (${actor})`,
+          "",
+        ],
+      ],
+    },
+  });
+}

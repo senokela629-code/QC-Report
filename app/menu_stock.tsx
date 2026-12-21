@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import {
   Plus, Trash2, Edit, Upload, X, Layers, Cpu, History,
-  Search, Check, RefreshCw, ArrowUpRight, ArrowDownRight, Eye, Wrench, RotateCcw
+  Search, Check, RefreshCw, ArrowUpRight, ArrowDownRight, Eye, Wrench, RotateCcw, Loader2
 } from "lucide-react";
 
 interface StockItem {
@@ -65,6 +65,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
   const [stockHistory, setStockHistory] = useState<StockHistoryItem[]>([]);
   const [loadingStock, setLoadingStock] = useState(true);
   const [savingStock, setSavingStock] = useState(false);
+  const [deletingStockId, setDeletingStockId] = useState<string | null>(null);
   const [stockSearch, setStockSearch] = useState("");
   const [historyFilter, setHistoryFilter] = useState<"all" | "module" | "komponen" | "project">("all");
 
@@ -76,6 +77,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
   >([{ isNew: false, stockId: "", newName: "", amount: "" }]);
 
   const [editingStockId, setEditingStockId] = useState<string | null>(null);
+  const [editingStockName, setEditingStockName] = useState<string>("");
   const [editingStockQty, setEditingStockQty] = useState<string>("");
 
   const isSoft = theme === "soft";
@@ -182,12 +184,18 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
   };
 
   const handleSaveInlineStock = async (item: StockItem) => {
-    const newQty = parseInt(editingStockQty);
+    const cleanName = editingStockName.trim();
+    const newQty = parseInt(editingStockQty, 10);
+
+    if (!cleanName) {
+      alert("Nama item tidak boleh kosong.");
+      return;
+    }
     if (isNaN(newQty) || newQty < 0) {
       alert("Jumlah stok tidak valid.");
       return;
     }
-    if (newQty === item.quantity) {
+    if (cleanName === item.name && newQty === item.quantity) {
       setEditingStockId(null);
       return;
     }
@@ -195,20 +203,12 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
     setSavingStock(true);
     try {
       const res = await fetch("/api/stocks", {
-        method: "POST",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          entries: [
-            {
-              category: item.category,
-              isNew: false,
-              stockId: item.id,
-              name: item.name,
-              mode: "SET",
-              amount: newQty,
-            },
-          ],
-          sourceType: "Manual Edit",
+          stockId: item.id,
+          name: cleanName,
+          quantity: newQty,
         }),
       });
       const data = await res.json();
@@ -220,8 +220,40 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
       }
     } catch (err) {
       console.error(err);
+      alert("Terjadi kesalahan jaringan saat memperbarui item.");
     } finally {
       setSavingStock(false);
+    }
+  };
+
+  const handleDeleteStock = async (item: StockItem) => {
+    if (deletingStockId) return;
+
+    const confirmed = window.confirm(
+      `Hapus "${item.name}" dari daftar Stock ${item.category === "module" ? "Module" : "Komponen"}?\n\nTindakan ini akan menghapus item beserta sisa stok (${item.quantity} Pcs) dan mencatatnya ke Riwayat.`
+    );
+    if (!confirmed) return;
+
+    setDeletingStockId(item.id);
+    try {
+      const res = await fetch(
+        `/api/stocks?stockId=${encodeURIComponent(item.id)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (data.success) {
+        if (editingStockId === item.id) {
+          setEditingStockId(null);
+        }
+        await fetchStocks();
+      } else {
+        alert("Gagal menghapus item: " + data.error);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Terjadi kesalahan jaringan saat menghapus item.");
+    } finally {
+      setDeletingStockId(null);
     }
   };
 
@@ -523,44 +555,54 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                 <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                   {filteredList.map((item) => {
                     const isEditingThis = editingStockId === item.id;
+                    const isDeletingThis = deletingStockId === item.id;
                     const isLowStock = item.quantity <= 5;
 
                     return (
                       <div
                         key={item.id}
-                        className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition ${subBg}`}
+                        className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${subBg} ${
+                          isDeletingThis ? "opacity-50 pointer-events-none" : ""
+                        }`}
                       >
-                        <div className="min-w-0">
-                          <div className={`font-bold text-sm truncate ${textColor}`}>{item.name}</div>
-                          <div className={`text-[11px] ${mutedText}`}>
-                            Update: {new Date(item.updatedAt).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {isEditingThis ? (
-                            <div className="flex items-center gap-1.5">
+                        {isEditingThis ? (
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full">
+                            <input
+                              type="text"
+                              value={editingStockName}
+                              onChange={(e) => setEditingStockName(e.target.value)}
+                              placeholder="Nama item..."
+                              className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                                isSoft
+                                  ? "bg-[#222834] border-indigo-500 text-white"
+                                  : "bg-white border-indigo-500 text-slate-900"
+                              }`}
+                            />
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <input
                                 type="number"
                                 min={0}
                                 value={editingStockQty}
                                 onChange={(e) => setEditingStockQty(e.target.value)}
-                                className={`w-20 px-2.5 py-1 rounded-lg border text-xs font-extrabold text-center ${
+                                className={`w-20 px-2.5 py-1.5 rounded-lg border text-xs font-extrabold text-center focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                                   isSoft
                                     ? "bg-[#222834] border-indigo-500 text-white"
                                     : "bg-white border-indigo-500 text-slate-900"
                                 }`}
+                                title="Jumlah stok"
                               />
                               <button
                                 type="button"
+                                disabled={savingStock}
                                 onClick={() => handleSaveInlineStock(item)}
-                                className="p-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg"
-                                title="Simpan"
+                                className="p-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg"
+                                title="Simpan perubahan"
                               >
-                                <Check size={14} />
+                                {savingStock ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
                               </button>
                               <button
                                 type="button"
+                                disabled={savingStock}
                                 onClick={() => setEditingStockId(null)}
                                 className="p-1.5 bg-slate-600 hover:bg-slate-700 text-white rounded-lg"
                                 title="Batal"
@@ -568,8 +610,17 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                                 <X size={14} />
                               </button>
                             </div>
-                          ) : (
-                            <>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="min-w-0">
+                              <div className={`font-bold text-sm truncate ${textColor}`}>{item.name}</div>
+                              <div className={`text-[11px] ${mutedText}`}>
+                                Update: {new Date(item.updatedAt).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
                               <span
                                 className={`px-3 py-1 rounded-xl text-xs font-black border ${
                                   isLowStock
@@ -585,25 +636,46 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                               </span>
 
                               {(userRole === "admin" || userRole === "super_admin") && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingStockId(item.id);
-                                    setEditingStockQty(item.quantity.toString());
-                                  }}
-                                  className={`p-1.5 rounded-lg transition ${
-                                    isSoft
-                                      ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800"
-                                      : "text-slate-500 hover:text-indigo-600 hover:bg-slate-200/70"
-                                  }`}
-                                  title="Edit / Koreksi Jumlah Stok"
-                                >
-                                  <Edit size={15} />
-                                </button>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingStockId(item.id);
+                                      setEditingStockName(item.name);
+                                      setEditingStockQty(item.quantity.toString());
+                                    }}
+                                    className={`p-1.5 rounded-lg transition ${
+                                      isSoft
+                                        ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800"
+                                        : "text-slate-500 hover:text-indigo-600 hover:bg-slate-200/70"
+                                    }`}
+                                    title="Edit Nama / Jumlah Stok"
+                                  >
+                                    <Edit size={15} />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingThis}
+                                    onClick={() => handleDeleteStock(item)}
+                                    className={`p-1.5 rounded-lg transition ${
+                                      isSoft
+                                        ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50"
+                                        : "text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                                    }`}
+                                    title="Hapus Item dari Daftar Stok"
+                                  >
+                                    {isDeletingThis ? (
+                                      <Loader2 size={15} className="animate-spin text-rose-500" />
+                                    ) : (
+                                      <Trash2 size={15} />
+                                    )}
+                                  </button>
+                                </div>
                               )}
-                            </>
-                          )}
-                        </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     );
                   })}
@@ -705,8 +777,6 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
 
                     <td className={`py-3 px-4 font-bold ${textColor}`}>{log.itemName}</td>
 
-                    {/* Masuk / Bertambah / Pengembalian = Panah Menyerong ke Bawah (ArrowDownRight) & Hijau
-                        Keluar / Berkurang = Panah Menyerong ke Atas (ArrowUpRight) & Merah */}
                     <td className="py-3 px-4">
                       {isSystem ? (
                         <span
@@ -821,7 +891,6 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
             </div>
 
             <div className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
-              {/* Banner Alasan Pengembalian jika Project Card dihapus */}
               {isRestoreLog && (
                 <div className={`p-4 rounded-2xl border flex items-start gap-3 ${
                   isSoft
@@ -841,7 +910,6 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                 </div>
               )}
 
-              {/* Bagian 1: Rincian Job BOM */}
               {hasJobBreakdown && (
                 <div className="space-y-3">
                   <div className={`font-extrabold text-sm flex items-center gap-2 ${textColor}`}>
@@ -879,7 +947,6 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                 </div>
               )}
 
-              {/* Bagian Additional Component (Jika Ada) */}
               {hasAdditionalComps && (
                 <div className="space-y-3">
                   <div className={`font-extrabold text-sm flex items-center gap-2 ${textColor}`}>
@@ -916,7 +983,6 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                 </div>
               )}
 
-              {/* Bagian Total Komponen / Module Terpakai atau Dikembalikan */}
               <div className="space-y-3">
                 <div className={`font-extrabold text-sm flex items-center gap-2 ${textColor}`}>
                   <Layers size={16} className="text-emerald-500" />
