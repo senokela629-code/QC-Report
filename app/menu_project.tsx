@@ -61,6 +61,13 @@ interface MenuProjectProps {
   setIsCreateModalOpen: (open: boolean) => void;
 }
 
+// Helper: Tentukan Type otomatis dari pilihan Job
+function deriveTypeFromJobs(jobs: string[] = [], fallback = "AE"): string {
+  if (jobs.includes("REWORK_AE")) return "AE";
+  if (jobs.includes("REWORK_BA")) return "BA";
+  return fallback || "AE";
+}
+
 export default function MenuProject({
   projects,
   loading,
@@ -203,6 +210,7 @@ export default function MenuProject({
     setReceiptPhoto(proj.receiptPhoto);
     const clonedItems: QCItem[] = JSON.parse(JSON.stringify(proj.items)).map((it: QCItem) => ({
       ...it,
+      typeItem: deriveTypeFromJobs(it.jobs, it.typeItem || "AE"),
       hasAdditionalComponent: Boolean(it.hasAdditionalComponent && it.additionalComponents && it.additionalComponents.length > 0),
       additionalComponents: Array.isArray(it.additionalComponents) ? it.additionalComponents : [],
     }));
@@ -349,13 +357,22 @@ export default function MenuProject({
     setQcItems((prev) => {
       const updated = [...prev];
       const itemToUpdate = { ...updated[index] };
-      const currentJobs = Array.isArray(itemToUpdate.jobs) ? [...itemToUpdate.jobs] : [];
+      let currentJobs = Array.isArray(itemToUpdate.jobs) ? [...itemToUpdate.jobs] : [];
 
       if (currentJobs.includes(job)) {
-        itemToUpdate.jobs = currentJobs.filter((j) => j !== job);
+        currentJobs = currentJobs.filter((j) => j !== job);
       } else {
-        itemToUpdate.jobs = [...currentJobs, job];
+        // Pastikan REWORK_AE dan REWORK_BA tidak tercentang bersamaan
+        if (job === "REWORK_AE") {
+          currentJobs = currentJobs.filter((j) => j !== "REWORK_BA");
+        } else if (job === "REWORK_BA") {
+          currentJobs = currentJobs.filter((j) => j !== "REWORK_AE");
+        }
+        currentJobs.push(job);
       }
+
+      itemToUpdate.jobs = currentJobs;
+      itemToUpdate.typeItem = deriveTypeFromJobs(currentJobs, itemToUpdate.typeItem);
 
       updated[index] = itemToUpdate;
       return updated;
@@ -398,6 +415,7 @@ export default function MenuProject({
       );
       return {
         ...item,
+        typeItem: deriveTypeFromJobs(item.jobs, item.typeItem || "AE"),
         hasAdditionalComponent: Boolean(item.hasAdditionalComponent && validAdds.length > 0),
         additionalComponents: item.hasAdditionalComponent ? validAdds : [],
       };
@@ -547,13 +565,13 @@ export default function MenuProject({
                   <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${isSoft ? "bg-indigo-900 text-indigo-200 border-indigo-700" : "bg-indigo-100 text-indigo-900 border-indigo-200"}`}>
                     Type AE
                   </span>
-                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 150</span>
+                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 150 (REWORK_AE)</span>
                 </div>
                 <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-amber-950/50 border-amber-800" : "bg-amber-50/70 border-amber-200"}`}>
                   <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${isSoft ? "bg-amber-900 text-amber-200 border-amber-700" : "bg-amber-100 text-amber-900 border-amber-200"}`}>
                     Type BA
                   </span>
-                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 160</span>
+                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 160 (REWORK_BA)</span>
                 </div>
               </div>
             </div>
@@ -862,40 +880,8 @@ export default function MenuProject({
                         </div>
                       </div>
 
-                      {/* Kolom 3: Type, Option QC, Alasan Not Good, Komponen Kurang, dan Additional Component */}
+                      {/* Kolom 3: Option QC, Alasan Not Good, Komponen Kurang, dan Additional Component */}
                       <div className="flex flex-col gap-3">
-                        {/* Selector Type */}
-                        <div className="flex flex-col gap-1.5">
-                          <label className={`text-xs font-bold ${textColor}`}>Type *</label>
-                          <div className="grid grid-cols-2 gap-2">
-                            {["AE", "BA"].map((t) => {
-                              const isSelected = item.typeItem === t;
-                              let activeColor = "bg-indigo-600 text-white shadow-sm";
-                              if (t === "BA") {
-                                activeColor = "bg-amber-600 text-white shadow-sm";
-                              }
-
-                              return (
-                                <button
-                                  key={t}
-                                  type="button"
-                                  disabled={isSaving}
-                                  onClick={() => handleItemChange(index, "typeItem", t)}
-                                  className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center transition ${
-                                    isSelected
-                                      ? activeColor
-                                      : isSoft
-                                      ? "bg-[#222834] text-slate-300 hover:bg-slate-700"
-                                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                                  }`}
-                                >
-                                  {t}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
                         {/* Selector Option QC */}
                         <div className="flex flex-col gap-1.5">
                           <label className={`text-xs font-bold ${textColor}`}>Option QC *</label>
@@ -1191,107 +1177,110 @@ export default function MenuProject({
                 <h4 className={`font-bold text-sm ${textColor}`}>Daftar Item QC ({selectedProject.items.length} Pcs)</h4>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {selectedProject.items.map((item, idx) => (
-                    <div key={idx} className={`border rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                      <div className={`w-full sm:w-28 h-28 rounded-xl overflow-hidden relative shrink-0 border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-300"}`}>
-                        {item.photo ? (
-                          <img src={item.photo} alt={`Item ${item.id}`} className="w-full h-full object-cover" />
-                        ) : (
-                          <div className={`w-full h-full flex items-center justify-center text-xs ${mutedText}`}>No Photo</div>
-                        )}
-                        <span className="absolute bottom-1 left-1 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
-                          #{item.id}
-                        </span>
-                      </div>
-
-                      <div className="flex-1 space-y-2 w-full">
-                        <div className="flex items-center justify-between">
-                          <h4 className={`font-bold text-sm ${textColor}`}>Item #{item.id}</h4>
-
-                          <div className="flex flex-col items-end gap-1.5">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
-                                item.optionQC === "Good"
-                                  ? isSoft
-                                    ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                                    : "bg-emerald-100 text-emerald-800"
-                                  : isSoft
-                                  ? "bg-rose-950 text-rose-300 border border-rose-800"
-                                  : "bg-rose-100 text-rose-800"
-                              }`}
-                            >
-                              {item.optionQC === "Good" ? <CheckCircle size={12} /> : <XCircle size={12} />}
-                              {item.optionQC}
-                            </span>
-
-                            {item.jobs && item.jobs.includes("RETURN") && (
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                  isSoft ? "bg-purple-950 text-purple-300 border border-purple-800" : "bg-purple-100 text-purple-800 border border-purple-200"
-                                }`}
-                              >
-                                RETURN
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              item.typeItem === "BA"
-                                ? isSoft
-                                  ? "bg-amber-950/60 text-amber-300 border-amber-800"
-                                  : "bg-amber-50 text-amber-800 border-amber-200"
-                                : isSoft
-                                ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
-                                : "bg-indigo-50 text-indigo-700 border-indigo-100"
-                            }`}
-                          >
-                            Type: {item.typeItem || "AE"}
+                  {selectedProject.items.map((item, idx) => {
+                    const resolvedType = deriveTypeFromJobs(item.jobs, item.typeItem || "AE");
+                    return (
+                      <div key={idx} className={`border rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                        <div className={`w-full sm:w-28 h-28 rounded-xl overflow-hidden relative shrink-0 border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-300"}`}>
+                          {item.photo ? (
+                            <img src={item.photo} alt={`Item ${item.id}`} className="w-full h-full object-cover" />
+                          ) : (
+                            <div className={`w-full h-full flex items-center justify-center text-xs ${mutedText}`}>No Photo</div>
+                          )}
+                          <span className="absolute bottom-1 left-1 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
+                            #{item.id}
                           </span>
                         </div>
 
-                        <div className={`text-xs ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
-                          <strong className={textColor}>Job:</strong>{" "}
-                          {item.jobs && item.jobs.filter((j) => j !== "RETURN").length > 0
-                            ? item.jobs.filter((j) => j !== "RETURN").join(", ")
-                            : "-"}
+                        <div className="flex-1 space-y-2 w-full">
+                          <div className="flex items-center justify-between">
+                            <h4 className={`font-bold text-sm ${textColor}`}>Item #{item.id}</h4>
+
+                            <div className="flex flex-col items-end gap-1.5">
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
+                                  item.optionQC === "Good"
+                                    ? isSoft
+                                      ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
+                                      : "bg-emerald-100 text-emerald-800"
+                                    : isSoft
+                                    ? "bg-rose-950 text-rose-300 border border-rose-800"
+                                    : "bg-rose-100 text-rose-800"
+                                }`}
+                              >
+                                {item.optionQC === "Good" ? <CheckCircle size={12} /> : <XCircle size={12} />}
+                                {item.optionQC}
+                              </span>
+
+                              {item.jobs && item.jobs.includes("RETURN") && (
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                    isSoft ? "bg-purple-950 text-purple-300 border border-purple-800" : "bg-purple-100 text-purple-800 border border-purple-200"
+                                  }`}
+                                >
+                                  RETURN
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                resolvedType === "BA"
+                                  ? isSoft
+                                    ? "bg-amber-950/60 text-amber-300 border-amber-800"
+                                    : "bg-amber-50 text-amber-800 border-amber-200"
+                                  : isSoft
+                                  ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
+                                  : "bg-indigo-50 text-indigo-700 border-indigo-100"
+                              }`}
+                            >
+                              Type: {resolvedType}
+                            </span>
+                          </div>
+
+                          <div className={`text-xs ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
+                            <strong className={textColor}>Job:</strong>{" "}
+                            {item.jobs && item.jobs.filter((j) => j !== "RETURN").length > 0
+                              ? item.jobs.filter((j) => j !== "RETURN").join(", ")
+                              : "-"}
+                          </div>
+
+                          {item.optionQC === "Not Good" && item.ngReasons && Object.keys(item.ngReasons).length > 0 && (
+                            <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-rose-300 bg-rose-950/50 border-rose-900/60" : "text-rose-700 bg-rose-50 border-rose-200"}`}>
+                              <strong className="font-bold">Alasan Not Good:</strong>{" "}
+                              {Object.entries(item.ngReasons)
+                                .filter(([_, val]) => val)
+                                .map(([reason]) => reason)
+                                .join(", ") || "-"}
+                            </div>
+                          )}
+
+                          {item.kurangKomponen && (
+                            <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-amber-300 bg-amber-950/50 border-amber-900/60" : "text-amber-800 bg-amber-50 border-amber-200"}`}>
+                              <strong className="font-bold">Komponen Kurang:</strong> {item.kurangKomponenDetail || "Ya"}
+                            </div>
+                          )}
+
+                          {item.hasAdditionalComponent && item.additionalComponents && item.additionalComponents.length > 0 && (
+                            <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-indigo-300 bg-indigo-950/50 border-indigo-800/70" : "text-indigo-900 bg-indigo-50 border-indigo-200"}`}>
+                              <strong className="font-bold">Additional Component:</strong>{" "}
+                              {item.additionalComponents
+                                .map((ac) => `${ac.name} (${ac.qty} Pcs)`)
+                                .join(", ")}
+                            </div>
+                          )}
+
+                          {item.note && (
+                            <div className={`text-xs italic ${mutedText}`}>
+                              <strong>Note:</strong> {item.note}
+                            </div>
+                          )}
                         </div>
-
-                        {item.optionQC === "Not Good" && item.ngReasons && Object.keys(item.ngReasons).length > 0 && (
-                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-rose-300 bg-rose-950/50 border-rose-900/60" : "text-rose-700 bg-rose-50 border-rose-200"}`}>
-                            <strong className="font-bold">Alasan Not Good:</strong>{" "}
-                            {Object.entries(item.ngReasons)
-                              .filter(([_, val]) => val)
-                              .map(([reason]) => reason)
-                              .join(", ") || "-"}
-                          </div>
-                        )}
-
-                        {item.kurangKomponen && (
-                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-amber-300 bg-amber-950/50 border-amber-900/60" : "text-amber-800 bg-amber-50 border-amber-200"}`}>
-                            <strong className="font-bold">Komponen Kurang:</strong> {item.kurangKomponenDetail || "Ya"}
-                          </div>
-                        )}
-
-                        {item.hasAdditionalComponent && item.additionalComponents && item.additionalComponents.length > 0 && (
-                          <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-indigo-300 bg-indigo-950/50 border-indigo-800/70" : "text-indigo-900 bg-indigo-50 border-indigo-200"}`}>
-                            <strong className="font-bold">Additional Component:</strong>{" "}
-                            {item.additionalComponents
-                              .map((ac) => `${ac.name} (${ac.qty} Pcs)`)
-                              .join(", ")}
-                          </div>
-                        )}
-
-                        {item.note && (
-                          <div className={`text-xs italic ${mutedText}`}>
-                            <strong>Note:</strong> {item.note}
-                          </div>
-                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
