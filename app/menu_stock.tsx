@@ -66,6 +66,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
   const [loadingStock, setLoadingStock] = useState(true);
   const [savingStock, setSavingStock] = useState(false);
   const [deletingStockId, setDeletingStockId] = useState<string | null>(null);
+  const [syncingStock, setSyncingStock] = useState(false);
   const [stockSearch, setStockSearch] = useState("");
   const [historyFilter, setHistoryFilter] = useState<"all" | "module" | "komponen" | "project">("all");
 
@@ -105,6 +106,32 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
       setLoadingStock(false);
     }
   };
+
+    const handleSyncStock = async () => {
+    if (syncingStock) return;
+    const confirmed = window.confirm(
+      "Sinkronkan stok sekarang?\n\nSistem akan membaca ulang setting kuota komponen & module terbaru, lalu menghitung selisihnya terhadap seluruh laporan QC yang sudah ada."
+    );
+    if (!confirmed) return;
+
+    setSyncingStock(true);
+    try {
+      const res = await fetch("/api/stocks", { method: "PUT" });
+      const data = await res.json();
+      if (data.success) {
+        alert(data.message || "Sinkronisasi stok selesai.");
+        await fetchStocks();
+      } else {
+        alert("Gagal menyinkronkan stok: " + data.error);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Terjadi kesalahan jaringan saat menyinkronkan stok.");
+    } finally {
+      setSyncingStock(false);
+    }
+  };
+
 
   const handleAddBatchRow = () => {
     setBatchRows((prev) => [...prev, { isNew: false, stockId: "", newName: "", amount: "" }]);
@@ -473,7 +500,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
         </div>
       )}
 
-      {/* 2. BAR PENCARIAN & REFRESH */}
+            {/* 2. BAR PENCARIAN & REFRESH */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search size={16} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${mutedText}`} />
@@ -490,19 +517,39 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
           />
         </div>
 
-        <button
-          type="button"
-          onClick={fetchStocks}
-          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold w-fit transition ${
-            isSoft
-              ? "bg-[#222834] border-slate-700 text-slate-300 hover:bg-[#2a3245]"
-              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-          }`}
-        >
-          <RefreshCw size={14} className={loadingStock ? "animate-spin" : ""} />
-          <span>Refresh Data</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {(userRole === "admin" || userRole === "super_admin") && (
+            <button
+              type="button"
+              disabled={syncingStock || loadingStock}
+              onClick={handleSyncStock}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold w-fit transition disabled:opacity-50 ${
+                isSoft
+                  ? "bg-indigo-950/60 border-indigo-700 text-indigo-300 hover:bg-indigo-900/70"
+                  : "bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100"
+              }`}
+              title="Hitung ulang pemakaian module & komponen dari seluruh laporan QC sesuai kuota terbaru"
+            >
+              <RotateCcw size={14} className={syncingStock ? "animate-spin" : ""} />
+              <span>{syncingStock ? "Menyinkronkan..." : "Sinkronkan Stok"}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={fetchStocks}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold w-fit transition ${
+              isSoft
+                ? "bg-[#222834] border-slate-700 text-slate-300 hover:bg-[#2a3245]"
+                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <RefreshCw size={14} className={loadingStock ? "animate-spin" : ""} />
+            <span>Refresh Data</span>
+          </button>
+        </div>
       </div>
+
 
       {/* 3. DUA KOLOM UTAMA: STOCK MODULE & STOCK KOMPONEN */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

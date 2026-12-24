@@ -5,6 +5,7 @@ import {
   batchUpdateStocks,
   renameOrUpdateStockItem,
   deleteStockItem,
+  syncStockFromProjects,
 } from "@/lib/googleSheets";
 
 export async function GET() {
@@ -33,6 +34,17 @@ export async function POST(request: Request) {
     await batchUpdateStocks(entries, actor, sourceType || "Manual Edit");
 
     return NextResponse.json({ success: true });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function PUT() {
+  try {
+    const session = await getServerSession();
+    const actor = session?.user?.email || session?.user?.name || "admin";
+    const result = await syncStockFromProjects(actor);
+    return NextResponse.json({ success: true, ...result });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

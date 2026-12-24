@@ -1273,3 +1273,247 @@ export async function deleteStockItem(stockId: string, actor: string) {
     },
   });
 }
+
+export async function syncStockFromProjects(actor: string) {
+  if (!SPREADSHEET_ID) throw new Error("GOOGLE_SHEET_ID missing");
+  const sheets = await getSheetsClient();
+  await ensureStockSheetsExist(sheets);
+
+  const [projects, settings, historyRes] = await Promise.all([
+    getProjects(),
+    getAppSettings(),
+    sheets.spreadsheets.values.get({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${STOCK_HISTORY_TAB}!A:I`,
+    }),
+  ]);
+
+  const jobBom = settings.jobBom || {};
+  const historyRows = historyRes.data.values || [];
+
+  // 1. Hitung total pemakaian yang SEHARUSNYA terjadi dari seluruh project aktif
+  const expectedUsageMap: {
+    [key: string]: {
+      stockId: string;
+      name: string;
+      category: "module" | "komponen";
+      totalQty: number;
+    };
+  } = {};
+
+  const projectJobTotals: { [jobName: string]: number } = {};
+  const allAdditionalList: { itemLabel: string; name: string; qty: number }[] = [];
+
+  for (const proj of projects) {
+    const req = calculateRequiredStockFromItems(proj.items || [], jobBom);
+    Object.entries(req).forEach(([key, val]) => {
+      if (!expectedUsageMap[key]) {
+        expectedUsageMap[key] = { ...val, totalQty: 0 };
+      }
+      expectedUsageMap[key].totalQty += val.totalQty;
+    });
+
+    const jCounts = countJobsFromItems(proj.items || []);
+    Object.entries(jCounts).forEach(([jName, count]) => {
+      projectJobTotals[jName] = (projectJobTotals[jName] || 0) + count;
+    });
+
+    const adds = extractAdditionalComponentsFromItems(proj.items || []);
+    adds.forEach((ac) => {
+      allAdditionalList.push({
+        itemLabel: `${proj.title} - ${ac.itemLabel}`,
+        name: ac.name,
+        qty: ac.qty,
+      });
+    });
+  }
+
+  // 2. Hitung total yang SUDAH pernah dipotong/dikembalikan oleh "System Auto" di StockHistory
+  const alreadyDeductedMap: {
+    [key: string]: {
+      stockId: string;
+      name: string;
+      category: "module" | "komponen";
+      totalQty: number;
+    };
+  } = {};
+
+  for (let i = 1; i < historyRows.length; i++) {
+    const r = historyRows[i];
+    if (!r[0]) continue;
+    const statusSource = (r[7] || "").toLowerCase();
+    if (!statusSource.includes("system auto")) continue;
+
+    const detailRaw = r[8] || "";
+    if (detailRaw.trim().startsWith("{")) {
+      try {
+        const detail: SystemAutoDetailPayload = JSON.parse(detailRaw);
+        if (Array.isArray(detail.componentTotals)) {
+          for (const ct of detail.componentTotals) {
+            const cat: "module" | "komponen" = ct.category === "module" ? "module" : "komponen";
+            const key = `${cat}::${ct.stockId || ct.name.toLowerCase()}`;
+            if (!alreadyDeductedMap[key]) {
+              alreadyDeductedMap[key] = {
+                stockId: ct.stockId || "",
+                name: ct.name,
+                category: cat,
+                totalQty: 0,
+              };
+            }
+            // usedQty positif = terpakai (stok berkurang), negatif = dikembalikan (stok bertambah)
+            alreadyDeductedMap[key].totalQty += Number(ct.usedQty) || 0;
+          }
+        }
+      } catch {
+        // Lewati jika JSON tidak valid
+      }
+    } else {
+      // Kompatibilitas untuk log System Auto versi lama tanpa JSON
+      const cat: "module" | "komponen" = r[2] === "module" ? "module" : "komponen";
+      const name = (r[3] || "").trim();
+      const delta = parseInt(r[5]) || 0; // biasanya negatif untuk KELUAR
+      if (!name || delta === 0) continue;
+      const key = `${cat}::${name.toLowerCase()}`;
+      if (!alreadyDeductedMap[key]) {
+        alreadyDeductedMap[key] = {
+          stockId: "",
+          name,
+          category: cat,
+          totalQty: 0,
+        };
+      }
+      alreadyDeductedMap[key].totalQty += -delta;
+    }
+  }
+
+  // 3. Bandingkan selisih (expected - alreadyDeducted)
+  const allKeys = new Set([
+    ...Object.keys(expectedUsageMap),
+    ...Object.keys(alreadyDeductedMap),
+  ]);
+
+  const syncEntries: {
+    category: "module" | "komponen";
+    isNew: boolean;
+    stockId?: string;
+    name: string;
+    mode: "ADD" | "SUBTRACT" | "SET";
+    amount: number;
+  }[] = [];
+
+  allKeys.forEach((key) => {
+    const expectedQty = expectedUsageMap[key]?.totalQty || 0;
+    const deductedQty = alreadyDeductedMap[key]?.totalQty || 0;
+    const diff = expectedQty - deductedQty;
+    const meta = expectedUsageMap[key] || alreadyDeductedMap[key];
+
+    if (diff > 0 && meta) {
+      syncEntries.push({
+        category: meta.category,
+        isNew: false,
+        stockId: meta.stockId,
+        name: meta.name,
+        mode: "SUBTRACT",
+        amount: diff,
+      });
+    } else if (diff < 0 && meta) {
+      syncEntries.push({
+        category: meta.category,
+        isNew: false,
+        stockId: meta.stockId,
+        name: meta.name,
+        mode: "ADD",
+        amount: Math.abs(diff),
+      });
+    }
+  });
+
+  if (syncEntries.length === 0) {
+    return {
+      updatedCount: 0,
+      message: "Semua stok module & komponen sudah sinkron dengan kuota dan laporan QC terbaru.",
+    };
+  }
+
+  // 4. Eksekusi perubahan stok secara batch
+  const updatedResults = await batchUpdateStocks(
+    syncEntries,
+    actor,
+    "System Auto",
+    true
+  );
+
+  if (updatedResults.length === 0) {
+    return {
+      updatedCount: 0,
+      message: "Tidak ada item stok yang berubah (pastikan nama/ID item di kuota cocok dengan daftar Stok).",
+    };
+  }
+
+  // 5. Catat ringkasan hasil sinkronisasi ke StockHistory
+  const jobBreakdown: SystemAutoDetailPayload["jobBreakdown"] = [];
+  Object.entries(projectJobTotals).forEach(([jName, count]) => {
+    const recipe = jobBom[jName] || [];
+    if (count > 0 && recipe.length > 0) {
+      jobBreakdown.push({
+        jobName: jName,
+        multiplier: count,
+        items: recipe.map((r) => ({
+          name: r.name,
+          category: r.category,
+          qtyPerJob: r.qtyPerJob,
+          subtotal: r.qtyPerJob * count,
+        })),
+      });
+    }
+  });
+
+  const detailPayload: SystemAutoDetailPayload = {
+    projectId: "SYNC",
+    projectTitle: "Sinkronisasi Stok & Kuota",
+    jobBreakdown,
+    additionalComponents: allAdditionalList,
+    componentTotals: updatedResults.map((resItem) => ({
+      stockId: resItem.stockId,
+      name: resItem.name,
+      category: resItem.category,
+      usedQty: -resItem.delta,
+      stockAfterTransaction: resItem.finalQty,
+    })),
+  };
+
+  const totalNetDelta = updatedResults.reduce((acc, r) => acc + r.delta, 0);
+  const categoriesInvolved = Array.from(new Set(updatedResults.map((r) => r.category)));
+  const summaryCategory =
+    categoriesInvolved.length === 1 ? categoriesInvolved[0] : "project";
+
+  const historyId = `HIS-SYNC-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const nowIso = new Date().toISOString();
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${STOCK_HISTORY_TAB}!A:I`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [
+        [
+          historyId,
+          nowIso,
+          summaryCategory,
+          `Sinkronisasi Stok (${updatedResults.length} Item Disesuaikan)`,
+          totalNetDelta <= 0 ? "KELUAR" : "MASUK",
+          totalNetDelta > 0 ? `+${totalNetDelta}` : `${totalNetDelta}`,
+          "DETAIL",
+          `System Auto (Sinkronisasi oleh ${actor})`,
+          JSON.stringify(detailPayload),
+        ],
+      ],
+    },
+  });
+
+  return {
+    updatedCount: updatedResults.length,
+    message: `Berhasil menyinkronkan ${updatedResults.length} item stok (module & komponen) sesuai kuota terbaru.`,
+  };
+}
+
