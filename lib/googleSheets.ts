@@ -31,6 +31,15 @@ export type JobBomMap = {
   [jobName: string]: JobBomItem[];
 };
 
+export interface PricingTier {
+  id: string;
+  label: string;
+  rework?: number;
+  replace_connector?: number;
+  rework_and_replace_connector?: number;
+  prices?: Record<string, number>;
+}
+
 export interface SystemAutoDetailPayload {
   projectId: string;
   projectTitle: string;
@@ -688,9 +697,30 @@ export async function getAppSettings() {
   const defaultJobs = ["REWORK_160_150", "REPLACE_CONNECTOR", "ASSY_UART", "ASSY_TES_BOX", "RETURN"];
   const defaultNgReasons = ["SPEED MATI", "BLANK", "KOMPONEN KURANG"];
   const defaultJobBom: JobBomMap = {};
+  const defaultPricingTiers: PricingTier[] = [
+    {
+      id: "akum",
+      label: "Akum",
+      rework: 15000,
+      replace_connector: 7500,
+      rework_and_replace_connector: 22500,
+    },
+    {
+      id: "pa_bimo",
+      label: "Pa Bimo",
+      rework: 20000,
+      replace_connector: 15000,
+      rework_and_replace_connector: 35000,
+    },
+  ];
 
   if (!SPREADSHEET_ID) {
-    return { jobs: defaultJobs, ngReasons: defaultNgReasons, jobBom: defaultJobBom };
+    return {
+      jobs: defaultJobs,
+      ngReasons: defaultNgReasons,
+      jobBom: defaultJobBom,
+      pricingTiers: defaultPricingTiers,
+    };
   }
   const sheets = await getSheetsClient();
 
@@ -703,6 +733,7 @@ export async function getAppSettings() {
     let jobs = defaultJobs;
     let ngReasons = defaultNgReasons;
     let jobBom = defaultJobBom;
+    let pricingTiers = defaultPricingTiers;
 
     for (let i = 1; i < rows.length; i++) {
       if (rows[i][0] === "JOB_LIST") {
@@ -714,14 +745,33 @@ export async function getAppSettings() {
       if (rows[i][0] === "JOB_BOM_MAP") {
         try { jobBom = JSON.parse(rows[i][1]); } catch {}
       }
+      if (rows[i][0] === "PRICING_TIERS") {
+        try {
+          const parsed = JSON.parse(rows[i][1]);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            pricingTiers = parsed;
+          }
+        } catch {}
+      }
     }
-    return { jobs, ngReasons, jobBom };
+    return { jobs, ngReasons, jobBom, pricingTiers };
   } catch {
-    return { jobs: defaultJobs, ngReasons: defaultNgReasons, jobBom: defaultJobBom };
+    return {
+      jobs: defaultJobs,
+      ngReasons: defaultNgReasons,
+      jobBom: defaultJobBom,
+      pricingTiers: defaultPricingTiers,
+    };
   }
 }
 
-export async function saveAppSettings(jobs: string[], ngReasons: string[], jobBom?: JobBomMap) {
+
+export async function saveAppSettings(
+  jobs: string[],
+  ngReasons: string[],
+  jobBom?: JobBomMap,
+  pricingTiers?: PricingTier[]
+) {
   if (!SPREADSHEET_ID) return;
   const sheets = await getSheetsClient();
   const res = await sheets.spreadsheets.values.get({
@@ -760,7 +810,11 @@ export async function saveAppSettings(jobs: string[], ngReasons: string[], jobBo
   if (jobBom !== undefined) {
     await saveKey("JOB_BOM_MAP", JSON.stringify(jobBom));
   }
+  if (pricingTiers !== undefined) {
+    await saveKey("PRICING_TIERS", JSON.stringify(pricingTiers));
+  }
 }
+
 
 export async function getJobSettings() {
   const settings = await getAppSettings();

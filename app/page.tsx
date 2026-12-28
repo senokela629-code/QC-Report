@@ -456,7 +456,7 @@ export default function Home() {
         ) : activeTab === "estimasi" ? (
           <MenuEstimasi jobList={jobList} jobBom={jobBom} theme={theme} />
         ) : activeTab === "kalkulasi" && userRole === "super_admin" ? (
-          <MenuKalkulasi projects={projects} theme={theme} />
+          <MenuKalkulasi projects={projects} jobList={jobList} theme={theme} />
         ) : (
           <MenuProject
             projects={projects}
