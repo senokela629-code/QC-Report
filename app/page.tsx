@@ -4,11 +4,12 @@ import { useSession, signIn, signOut } from "next-auth/react";
 import { useState, useEffect } from "react";
 import {
   ShieldCheck, LogOut, UserCheck, Plus, Trash2,
-  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench, Calculator
+  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench, Calculator, DollarSign
 } from "lucide-react";
 import MenuProject, { Project } from "./menu_project";
 import MenuStock from "./menu_stock";
 import MenuEstimasi from "./menu_estimasi";
+import MenuKalkulasi from "./menu_kalkulasi";
 
 interface JobBomItem {
   stockId: string;
@@ -32,7 +33,7 @@ export default function Home() {
   const { data: session, status } = useSession();
   const userRole = (session?.user as any)?.role || "observer";
 
-  const [activeTab, setActiveTab] = useState<"projects" | "stock" | "estimasi">("projects");
+  const [activeTab, setActiveTab] = useState<"projects" | "stock" | "estimasi" | "kalkulasi">("projects");
   const [theme, setTheme] = useState<"light" | "soft">("light");
 
   // State Data Project & Settings
@@ -125,7 +126,7 @@ export default function Home() {
   };
 
   const handleOpenSettingsModal = () => {
-    fetchStockOptions(); // Pastikan pilihan komponen terbaru termuat
+    fetchStockOptions();
     setIsSettingOpen(true);
   };
 
@@ -177,7 +178,6 @@ export default function Home() {
     await saveAllSettings(jobList, updatedReasons, jobBom);
   };
 
-  // Handler Tambah / Update Kuota Komponen pada Job
   const handleAddBomItem = async () => {
     if (!selectedBomJob) {
       alert("Pilih nama job terlebih dahulu.");
@@ -263,7 +263,6 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Tombol Switch Tema (Soft / Light Mode) */}
             <button
               type="button"
               onClick={() => setTheme(theme === "light" ? "soft" : "light")}
@@ -341,7 +340,9 @@ export default function Home() {
                 ? "Dashboard QC Project"
                 : activeTab === "stock"
                 ? "Monitoring Stock Module & Komponen"
-                : "Estimasi Kebutuhan Komponen"}
+                : activeTab === "estimasi"
+                ? "Estimasi Kebutuhan Komponen"
+                : "Kalkulasi Harga Project"}
             </h1>
             <p className="text-slate-300 text-sm max-w-2xl leading-relaxed">
               {activeTab === "projects"
@@ -352,7 +353,9 @@ export default function Home() {
                 ? userRole === "observer"
                   ? "Pantau ketersediaan stok module dan komponen secara real-time beserta riwayat keluar-masuk barang."
                   : "Kelola stok masuk module & komponen (satuan maupun batch) dengan pencatatan riwayat perubahan otomatis."
-                : "Simulasi kebutuhan komponen & module berdasarkan jenis job dan jumlah order, lalu bandingkan langsung dengan sisa stok terkini."}
+                : activeTab === "estimasi"
+                ? "Simulasi kebutuhan komponen & module berdasarkan jenis job dan jumlah order, lalu bandingkan langsung dengan sisa stok terkini."
+                : "Hitung total biaya pekerjaan dari setiap project QC berdasarkan tingkatan harga Akum atau Pa Bimo."}
             </p>
           </div>
 
@@ -415,6 +418,23 @@ export default function Home() {
             <Calculator size={16} />
             <span>Estimasi</span>
           </button>
+
+          {userRole === "super_admin" && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("kalkulasi")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+                activeTab === "kalkulasi"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : isSoft
+                  ? "text-slate-300 hover:bg-[#2a3245]"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <DollarSign size={16} />
+              <span>Kalkulasi</span>
+            </button>
+          )}
         </div>
 
         {/* RENDER MENU TERPISAH */}
@@ -433,8 +453,23 @@ export default function Home() {
           />
         ) : activeTab === "stock" ? (
           <MenuStock userRole={userRole} theme={theme} />
-        ) : (
+        ) : activeTab === "estimasi" ? (
           <MenuEstimasi jobList={jobList} jobBom={jobBom} theme={theme} />
+        ) : activeTab === "kalkulasi" && userRole === "super_admin" ? (
+          <MenuKalkulasi projects={projects} theme={theme} />
+        ) : (
+          <MenuProject
+            projects={projects}
+            loading={loadingProjects}
+            jobList={jobList}
+            ngReasonList={ngReasonList}
+            userRole={userRole}
+            userEmail={session?.user?.email || "admin"}
+            theme={theme}
+            onRefreshProjects={fetchProjects}
+            isCreateModalOpen={isCreateProjectOpen}
+            setIsCreateModalOpen={setIsCreateProjectOpen}
+          />
         )}
       </div>
 
@@ -460,7 +495,6 @@ export default function Home() {
               </button>
             </div>
 
-            {/* Sub-Tab Navigasi Setting */}
             <div className={`px-6 pt-4 pb-3 border-b flex gap-2 shrink-0 ${isSoft ? "border-slate-700 bg-[#1a1f2c]/50" : "border-slate-200 bg-slate-50"}`}>
               <button
                 type="button"
@@ -492,7 +526,6 @@ export default function Home() {
 
             <div className="p-6 space-y-6 overflow-y-auto flex-1">
               {settingSubTab === "bom" ? (
-                /* TAB 1: SETTING KUOTA PEMAKAIAN KOMPONEN PER JOB */
                 <div className="space-y-5">
                   <div className={`p-3.5 rounded-2xl border text-xs leading-relaxed ${
                     isSoft ? "bg-indigo-950/30 border-indigo-800/70 text-indigo-200" : "bg-indigo-50 border-indigo-200 text-indigo-900"
@@ -500,7 +533,6 @@ export default function Home() {
                     Atur komponen atau module apa saja yang otomatis terpakai setiap kali suatu <strong>Job</strong> dikerjakan pada card QC. Saat tombol <strong>Save Project</strong> diklik, stok akan otomatis berkurang sesuai total job.
                   </div>
 
-                  {/* Pilih Job */}
                   <div>
                     <label className={`block text-xs font-bold mb-1.5 ${textColor}`}>
                       1. Pilih Jenis Job:
@@ -520,7 +552,6 @@ export default function Home() {
                     </select>
                   </div>
 
-                  {/* Form Tambah Item ke Job Terpilih */}
                   <div className={`p-4 rounded-2xl border space-y-3 ${subBg}`}>
                     <label className={`block text-xs font-bold ${textColor}`}>
                       2. Tambah Komponen / Module untuk <span className="text-indigo-400">{selectedBomJob}</span>:
@@ -569,7 +600,6 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Daftar Komponen Terdaftar pada Job Terpilih */}
                   <div className="space-y-2">
                     <div className={`text-xs font-bold ${textColor}`}>
                       Rincian Pemakaian per 1x {selectedBomJob}:
@@ -624,9 +654,7 @@ export default function Home() {
                   </div>
                 </div>
               ) : (
-                /* TAB 2: DAFTAR LIST JOB & ALASAN NOT GOOD */
                 <div className="space-y-6">
-                  {/* Bagian 1: List Job */}
                   <div className="space-y-3">
                     <h4 className={`font-bold text-sm border-b pb-1 ${textColor} ${isSoft ? "border-slate-700" : "border-slate-200"}`}>
                       Daftar List Job QC
@@ -667,7 +695,6 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Bagian 2: List Alasan Not Good */}
                   <div className="space-y-3">
                     <h4 className={`font-bold text-sm border-b pb-1 ${textColor} ${isSoft ? "border-slate-700" : "border-slate-200"}`}>
                       Daftar Alasan Not Good
