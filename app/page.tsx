@@ -4,12 +4,13 @@ import { useSession, signIn, signOut } from "next-auth/react";
 import { useState, useEffect } from "react";
 import {
   ShieldCheck, LogOut, UserCheck, Plus, Trash2,
-  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench, Calculator, DollarSign
+  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench, Calculator, DollarSign, Wallet
 } from "lucide-react";
 import MenuProject, { Project } from "./menu_project";
 import MenuStock from "./menu_stock";
 import MenuEstimasi from "./menu_estimasi";
 import MenuKalkulasi from "./menu_kalkulasi";
+import MenuPembayaran from "./menu_pembayaran";
 
 interface JobBomItem {
   stockId: string;
@@ -33,7 +34,7 @@ export default function Home() {
   const { data: session, status } = useSession();
   const userRole = (session?.user as any)?.role || "observer";
 
-  const [activeTab, setActiveTab] = useState<"projects" | "stock" | "estimasi" | "kalkulasi">("projects");
+  const [activeTab, setActiveTab] = useState<"projects" | "stock" | "estimasi" | "kalkulasi" | "pembayaran">("projects");
   const [theme, setTheme] = useState<"light" | "soft">("light");
 
   // State Data Project & Settings
@@ -435,6 +436,23 @@ export default function Home() {
               <span>Kalkulasi</span>
             </button>
           )}
+
+          {userRole === "super_admin" && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("pembayaran")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+                activeTab === "pembayaran"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : isSoft
+                  ? "text-slate-300 hover:bg-[#2a3245]"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Wallet size={16} />
+              <span>Pembayaran</span>
+            </button>
+          )}
         </div>
 
         {/* RENDER MENU TERPISAH */}
@@ -457,7 +475,15 @@ export default function Home() {
           <MenuEstimasi jobList={jobList} jobBom={jobBom} theme={theme} />
         ) : activeTab === "kalkulasi" && userRole === "super_admin" ? (
           <MenuKalkulasi projects={projects} jobList={jobList} theme={theme} />
+        ) : activeTab === "pembayaran" && userRole === "super_admin" ? (
+          <MenuPembayaran
+            projects={projects}
+            userEmail={session?.user?.email || "super_admin"}
+            theme={theme}
+          />
         ) : (
+
+
           <MenuProject
             projects={projects}
             loading={loadingProjects}
