@@ -93,6 +93,45 @@ function getTierPrice(tier: PricingTier, key: string): number {
   return 0;
 }
 
+function calculateComboPrice(tier: PricingTier, jobs: string[] = []): number {
+  const cleaned = jobs
+    .filter((j) => j && j !== "RETURN")
+    .map((j) => j.trim().toUpperCase());
+
+  if (cleaned.length === 0) return 0;
+
+  const hasRework = cleaned.some(
+    (j) => j === "REWORK_AE" || j === "REWORK_BA" || j.includes("REWORK")
+  );
+  const hasReplaceConnector = cleaned.some(
+    (j) => j === "REPLACE_CONNECTOR" || (j.includes("REPLACE") && j.includes("CONNECTOR"))
+  );
+  const otherJobs = cleaned.filter(
+    (j) =>
+      !(j === "REWORK_AE" || j === "REWORK_BA" || j.includes("REWORK")) &&
+      !(j === "REPLACE_CONNECTOR" || (j.includes("REPLACE") && j.includes("CONNECTOR")))
+  );
+
+  let total = 0;
+
+  // Hitung bagian Rework / Replace connector
+  if (hasRework && hasReplaceConnector) {
+    total += getTierPrice(tier, "REWORK_AND_REPLACE_CONNECTOR");
+  } else if (hasRework) {
+    total += getTierPrice(tier, "REWORK");
+  } else if (hasReplaceConnector) {
+    total += getTierPrice(tier, "REPLACE_CONNECTOR");
+  }
+
+  // Jumlahkan harga job lainnya (jika belum diisi di tarif otomatis 0)
+  otherJobs.forEach((job) => {
+    total += getTierPrice(tier, job);
+  });
+
+  return total;
+}
+
+
 function classifyJobForPricing(jobs: string[] = []): {
   key: string;
   label: string;
@@ -246,7 +285,7 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
 
     selectedProject.items.forEach((item) => {
       const classified = classifyJobForPricing(item.jobs);
-      const unitPrice = getTierPrice(activeTier, classified.key);
+      const unitPrice = calculateComboPrice(activeTier, item.jobs);
 
       if (!counts[classified.key]) {
         counts[classified.key] = {
