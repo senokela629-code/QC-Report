@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import {
   Upload, Plus, Trash2, Edit, CheckCircle, XCircle, Calendar,
-  Package, ArrowRight, Image as ImageIcon, Camera, X, Info, Loader2, PenTool
+  Package, ArrowRight, Image as ImageIcon, Camera, X, Info, Loader2, PenTool,
+  FileText, Copy, Check
 } from "lucide-react";
 import PhotoAnnotatorModal from "./components/PhotoAnnotatorModal";
 
@@ -68,6 +69,143 @@ function deriveTypeFromJobs(jobs: string[] = [], fallback = "AE"): string {
   return fallback || "AE";
 }
 
+function formatSentenceCase(text: string): string {
+  const cleaned = text.replace(/_/g, " ").trim().toLowerCase();
+  if (!cleaned) return "";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function formatJobTitle(job: string): string {
+  return job
+    .replace(/_/g, " ")
+    .trim()
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function generateTextReport(proj: Project): string {
+  interface GroupStats {
+    total: number;
+    normal: number;
+    issues: Record<string, number>;
+  }
+
+  const reworkGroups: Record<string, GroupStats> = {};
+  const comboGroups: Record<string, GroupStats> = {};
+
+  const ensureGroup = (dict: Record<string, GroupStats>, key: string) => {
+    if (!dict[key]) {
+      dict[key] = { total: 0, normal: 0, issues: {} };
+    }
+    return dict[key];
+  };
+
+  proj.items.forEach((item) => {
+    const jobs = Array.isArray(item.jobs)
+      ? item.jobs.filter((j) => j && j !== "RETURN")
+      : [];
+
+    const activeReasons =
+      item.optionQC === "Not Good" && item.ngReasons
+        ? Object.entries(item.ngReasons)
+            .filter(([_, val]) => Boolean(val))
+            .map(([reason]) => formatSentenceCase(reason))
+        : [];
+
+    const addStats = (stats: GroupStats) => {
+      stats.total += 1;
+      if (item.optionQC === "Good") {
+        stats.normal += 1;
+      } else {
+        if (activeReasons.length > 0) {
+          activeReasons.forEach((r) => {
+            stats.issues[r] = (stats.issues[r] || 0) + 1;
+          });
+        } else {
+          stats.issues["Kendala lainnya"] = (stats.issues["Kendala lainnya"] || 0) + 1;
+        }
+      }
+    };
+
+    // Jika tidak ada job tercentang
+    if (jobs.length === 0) {
+      const fallbackType = `Type ${item.typeItem || "AE"}`;
+      addStats(ensureGroup(reworkGroups, fallbackType));
+      return;
+    }
+
+    const hasReworkAE = jobs.includes("REWORK_AE");
+    const hasReworkBA = jobs.includes("REWORK_BA");
+    const hasRework = hasReworkAE || hasReworkBA;
+    const otherJobs = jobs
+      .filter((j) => j !== "REWORK_AE" && j !== "REWORK_BA")
+      .map((j) => formatJobTitle(j))
+      .sort();
+
+    // 1. Jika HANYA Rework saja -> masuk kelompok Type AE / Type BA
+    if (hasRework && otherJobs.length === 0) {
+      const typeLabel = hasReworkAE ? "Type AE" : "Type BA";
+      addStats(ensureGroup(reworkGroups, typeLabel));
+      return;
+    }
+
+    // 2. Jika Rework + job lain (atau kombinasi multi-job) -> sertakan Rework_AE / Rework_BA
+    const comboParts: string[] = [];
+    if (hasReworkAE) {
+      comboParts.push("Rework_AE");
+    } else if (hasReworkBA) {
+      comboParts.push("Rework_BA");
+    }
+    comboParts.push(...otherJobs);
+
+    const comboLabel = comboParts.join(" + ");
+    addStats(ensureGroup(comboGroups, comboLabel));
+  });
+
+  const formatGroupBlock = (label: string, stats: GroupStats): string[] => {
+    const lines = [`${label} *${stats.total} pcs*`];
+    if (stats.normal > 0) {
+      lines.push(`-Normal ${stats.normal} pcs`);
+    }
+    Object.entries(stats.issues).forEach(([reason, count]) => {
+      lines.push(`-${reason} ${count} pcs`);
+    });
+    return lines;
+  };
+
+  const output: string[] = [
+    `Laporan ${proj.title}`,
+    `jumlah total: *${proj.totalPcs} pcs*`,
+  ];
+
+  const reworkEntries = Object.entries(reworkGroups);
+  if (reworkEntries.length > 0) {
+    output.push("");
+    output.push("Rework:");
+    reworkEntries.forEach(([label, stats], idx) => {
+      output.push(...formatGroupBlock(label, stats));
+      if (idx < reworkEntries.length - 1) {
+        output.push("");
+      }
+    });
+  }
+
+  const comboEntries = Object.entries(comboGroups);
+  if (comboEntries.length > 0) {
+    output.push("");
+    comboEntries.forEach(([label, stats], idx) => {
+      output.push(...formatGroupBlock(label, stats));
+      if (idx < comboEntries.length - 1) {
+        output.push("");
+      }
+    });
+  }
+
+  return output.join("\n");
+}
+
+
+
 export default function MenuProject({
   projects,
   loading,
@@ -87,6 +225,13 @@ export default function MenuProject({
   const [availableComponents, setAvailableComponents] = useState<StockComponentOption[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
+
+  // State modal laporan teks
+  const [reportModal, setReportModal] = useState<{
+    title: string;
+    text: string;
+  } | null>(null);
+  const [isCopied, setIsCopied] = useState(false);
 
   // State modal coretan / anotasi foto
   const [annotatorTarget, setAnnotatorTarget] = useState<{
@@ -135,6 +280,34 @@ export default function MenuProject({
         .catch((err) => console.error("Gagal memuat stok komponen:", err));
     }
   }, [isCreateModalOpen]);
+
+  const handleOpenReportModal = (proj: Project, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const generatedText = generateTextReport(proj);
+    setReportModal({
+      title: proj.title,
+      text: generatedText,
+    });
+    setIsCopied(false);
+  };
+
+  const handleCopyReport = async () => {
+    if (!reportModal) return;
+    try {
+      await navigator.clipboard.writeText(reportModal.text);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = reportModal.text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    }
+  };
 
   const getNextQcTitle = () => {
     let maxNum = projects.length;
@@ -727,27 +900,37 @@ export default function MenuProject({
                     <span className={`text-xs font-bold group-hover:underline flex items-center gap-1 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>
                       Lihat Detail QC <ArrowRight size={14} />
                     </span>
-                    {(userRole === "admin" || userRole === "super_admin") && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => handleOpenEditProject(proj, e)}
-                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800" : "text-slate-500 hover:text-indigo-600 hover:bg-slate-100"}`}
-                          title="Edit Project"
-                        >
-                          <Edit size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isDeletingThis}
-                          onClick={(e) => handleDeleteProject(proj, e)}
-                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50" : "text-slate-500 hover:text-rose-600 hover:bg-rose-50"}`}
-                          title="Hapus Project & Kembalikan Stok"
-                        >
-                          {isDeletingThis ? <Loader2 size={16} className="animate-spin text-rose-500" /> : <Trash2 size={16} />}
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={(e) => handleOpenReportModal(proj, e)}
+                        className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-emerald-400 hover:bg-slate-800" : "text-slate-500 hover:text-emerald-600 hover:bg-slate-100"}`}
+                        title="Buat Laporan Teks"
+                      >
+                        <FileText size={16} />
+                      </button>
+                      {(userRole === "admin" || userRole === "super_admin") && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenEditProject(proj, e)}
+                            className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800" : "text-slate-500 hover:text-indigo-600 hover:bg-slate-100"}`}
+                            title="Edit Project"
+                          >
+                            <Edit size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeletingThis}
+                            onClick={(e) => handleDeleteProject(proj, e)}
+                            className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50" : "text-slate-500 hover:text-rose-600 hover:bg-rose-50"}`}
+                            title="Hapus Project & Kembalikan Stok"
+                          >
+                            {isDeletingThis ? <Loader2 size={16} className="animate-spin text-rose-500" /> : <Trash2 size={16} />}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1176,7 +1359,7 @@ export default function MenuProject({
         </div>
       )}
 
-            {/* MODAL DETAIL PROJECT */}
+      {/* MODAL DETAIL PROJECT */}
       {selectedProject && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className={`rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto border ${cardBg}`}>
@@ -1192,7 +1375,17 @@ export default function MenuProject({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => handleOpenReportModal(selectedProject, e)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-500 hover:bg-indigo-600 text-white shadow-sm transition"
+                  title="Buat Laporan Teks dari Project ini"
+                >
+                  <FileText size={14} />
+                  <span>Laporan</span>
+                </button>
+
                 {(userRole === "admin" || userRole === "super_admin") && (
                   <button
                     type="button"
@@ -1408,6 +1601,81 @@ export default function MenuProject({
         </div>
       )}
 
+      {/* MODAL LAPORAN TEKS */}
+      {reportModal && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setReportModal(null)}
+        >
+          <div
+            className={`rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border ${cardBg}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={`px-5 py-4 flex items-center justify-between border-b ${isSoft ? "bg-[#1a1f2c] border-slate-700 text-slate-100" : "bg-slate-900 text-white border-slate-800"}`}>
+              <div className="flex items-center gap-2 font-extrabold text-sm">
+                <FileText size={16} className="text-indigo-400" />
+                <span>Laporan Teks — {reportModal.title}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportModal(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white transition"
+                title="Tutup"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <textarea
+                readOnly
+                value={reportModal.text}
+                rows={12}
+                className={`w-full rounded-2xl border p-4 text-xs font-mono leading-relaxed focus:outline-none resize-none ${
+                  isSoft
+                    ? "bg-[#1a1f2c] border-slate-700 text-slate-100"
+                    : "bg-slate-50 border-slate-200 text-slate-800"
+                }`}
+              />
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportModal(null)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                    isSoft
+                      ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                      : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyReport}
+                  className={`px-5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition shadow-sm ${
+                    isCopied
+                      ? "bg-emerald-600 text-white"
+                      : "bg-indigo-600 hover:bg-indigo-700 text-white"
+                  }`}
+                >
+                  {isCopied ? (
+                    <>
+                      <Check size={14} />
+                      <span>Tersalin!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={14} />
+                      <span>Salin Teks</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL ANOTASI / CORET FOTO */}
       <PhotoAnnotatorModal
