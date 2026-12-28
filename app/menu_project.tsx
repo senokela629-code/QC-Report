@@ -204,6 +204,162 @@ function generateTextReport(proj: Project): string {
   return output.join("\n");
 }
 
+interface PricingTierLite {
+  id: string;
+  label: string;
+  rework?: number;
+  replace_connector?: number;
+  rework_and_replace_connector?: number;
+  prices?: Record<string, number>;
+}
+
+interface ReportPriceAccessLite {
+  email: string;
+  tierId: string;
+}
+
+function formatRupiah(amount: number): string {
+  return "Rp" + amount.toLocaleString("id-ID");
+}
+
+function getTierPrice(tier: PricingTierLite, key: string): number {
+  if (tier.prices && typeof tier.prices[key] === "number") {
+    return tier.prices[key];
+  }
+  if (key === "REWORK") return tier.rework || 0;
+  if (key === "REPLACE_CONNECTOR") return tier.replace_connector || 0;
+  if (key === "REWORK_AND_REPLACE_CONNECTOR") return tier.rework_and_replace_connector || 0;
+  return 0;
+}
+
+function classifyJobForPricing(jobs: string[] = []): { key: string; label: string } {
+  const cleaned = jobs
+    .filter((j) => j && j !== "RETURN")
+    .map((j) => j.trim().toUpperCase());
+
+  if (cleaned.length === 0) return { key: "TANPA_JOB", label: "Tanpa Job" };
+
+  const hasRework = cleaned.some(
+    (j) => j === "REWORK_AE" || j === "REWORK_BA" || j.includes("REWORK")
+  );
+  const hasReplaceConnector = cleaned.some(
+    (j) => j === "REPLACE_CONNECTOR" || (j.includes("REPLACE") && j.includes("CONNECTOR"))
+  );
+  const otherJobs = cleaned.filter(
+    (j) =>
+      !(j === "REWORK_AE" || j === "REWORK_BA" || j.includes("REWORK")) &&
+      !(j === "REPLACE_CONNECTOR" || (j.includes("REPLACE") && j.includes("CONNECTOR")))
+  );
+
+  if (hasRework && hasReplaceConnector && otherJobs.length === 0) {
+    return { key: "REWORK_AND_REPLACE_CONNECTOR", label: "Replace connector + Rework" };
+  }
+  if (hasReplaceConnector && !hasRework && otherJobs.length === 0) {
+    return { key: "REPLACE_CONNECTOR", label: "Replace connector" };
+  }
+  if (hasRework && !hasReplaceConnector && otherJobs.length === 0) {
+    return { key: "REWORK", label: "Rework" };
+  }
+  if (!hasRework && !hasReplaceConnector && otherJobs.length === 1) {
+    return { key: otherJobs[0], label: otherJobs[0] };
+  }
+  const combinedKey = cleaned.sort().join(" + ");
+  return { key: combinedKey, label: combinedKey };
+}
+
+function calculateComboPrice(tier: PricingTierLite, jobs: string[] = []): number {
+  const cleaned = jobs
+    .filter((j) => j && j !== "RETURN")
+    .map((j) => j.trim().toUpperCase());
+
+  if (cleaned.length === 0) return 0;
+
+  const hasRework = cleaned.some(
+    (j) => j === "REWORK_AE" || j === "REWORK_BA" || j.includes("REWORK")
+  );
+  const hasReplaceConnector = cleaned.some(
+    (j) => j === "REPLACE_CONNECTOR" || (j.includes("REPLACE") && j.includes("CONNECTOR"))
+  );
+  const otherJobs = cleaned.filter(
+    (j) =>
+      !(j === "REWORK_AE" || j === "REWORK_BA" || j.includes("REWORK")) &&
+      !(j === "REPLACE_CONNECTOR" || (j.includes("REPLACE") && j.includes("CONNECTOR")))
+  );
+
+  let total = 0;
+  if (hasRework && hasReplaceConnector) {
+    total += getTierPrice(tier, "REWORK_AND_REPLACE_CONNECTOR");
+  } else if (hasRework) {
+    total += getTierPrice(tier, "REWORK");
+  } else if (hasReplaceConnector) {
+    total += getTierPrice(tier, "REPLACE_CONNECTOR");
+  }
+
+  otherJobs.forEach((job) => {
+    total += getTierPrice(tier, job);
+  });
+
+  return total;
+}
+
+function generateCalculationBlock(proj: Project, tier: PricingTierLite): string {
+  const counts: Record<string, { label: string; qty: number; unitPrice: number }> = {};
+
+  proj.items.forEach((item) => {
+    const classified = classifyJobForPricing(item.jobs);
+    const unitPrice = calculateComboPrice(tier, item.jobs);
+
+    if (!counts[classified.key]) {
+      counts[classified.key] = { label: classified.label, qty: 0, unitPrice };
+    }
+    counts[classified.key].qty += 1;
+  });
+
+  const priority = ["REWORK", "REPLACE_CONNECTOR", "REWORK_AND_REPLACE_CONNECTOR"];
+  const rows = Object.entries(counts)
+    .sort(([a], [b]) => {
+      const ia = priority.indexOf(a);
+      const ib = priority.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    })
+    .map(([key, val]) => ({
+      key,
+      label: val.label,
+      qty: val.qty,
+      unitPrice: val.unitPrice,
+      totalPrice: val.qty * val.unitPrice,
+    }));
+
+  const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
+  const grandTotal = rows.reduce((sum, r) => sum + r.totalPrice, 0);
+
+  const GAP = "    ";
+  const maxCol1 = Math.max(...["Pekerjaan", ...rows.map((r) => r.label), "Total"].map((t) => t.length));
+  const maxCol2 = Math.max(...["Qty", ...rows.map((r) => String(r.qty)), String(totalQty)].map((t) => t.length));
+  const maxCol3 = Math.max(...["Harga/pcs", ...rows.map((r) => formatRupiah(r.unitPrice)), "-"].map((t) => t.length));
+
+  const lines: string[] = [
+    `Kalkulasi ${proj.title} (${tier.label})`,
+    ``,
+    `${"Pekerjaan".padEnd(maxCol1)}${GAP}${"Qty".padEnd(maxCol2)}${GAP}${"Harga/pcs".padEnd(maxCol3)}${GAP}Total`,
+  ];
+
+  rows.forEach((r) => {
+    lines.push(
+      `${r.label.padEnd(maxCol1)}${GAP}${String(r.qty).padEnd(maxCol2)}${GAP}${formatRupiah(r.unitPrice).padEnd(maxCol3)}${GAP}${formatRupiah(r.totalPrice)}`
+    );
+  });
+
+  lines.push(
+    `${"Total".padEnd(maxCol1)}${GAP}${String(totalQty).padEnd(maxCol2)}${GAP}${"-".padEnd(maxCol3)}${GAP}${formatRupiah(grandTotal)}`
+  );
+
+  return lines.join("\n");
+}
+
 export default function MenuProject({
   projects,
   loading,
@@ -223,6 +379,21 @@ export default function MenuProject({
   const [availableComponents, setAvailableComponents] = useState<StockComponentOption[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
+
+  const [pricingTiers, setPricingTiers] = useState<PricingTierLite[]>([]);
+  const [reportPriceAccess, setReportPriceAccess] = useState<ReportPriceAccessLite[]>([]);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success) {
+          if (Array.isArray(data.pricingTiers)) setPricingTiers(data.pricingTiers);
+          if (Array.isArray(data.reportPriceAccess)) setReportPriceAccess(data.reportPriceAccess);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // State modal laporan teks
   const [reportModal, setReportModal] = useState<{
@@ -291,13 +462,26 @@ export default function MenuProject({
 
   const handleOpenReportModal = (proj: Project, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const generatedText = generateTextReport(proj);
+    let generatedText = generateTextReport(proj);
+
+    const matchedAccess = reportPriceAccess.find(
+      (a) => a.email.trim().toLowerCase() === (userEmail || "").trim().toLowerCase()
+    );
+
+    if (matchedAccess) {
+      const targetTier = pricingTiers.find((t) => t.id === matchedAccess.tierId);
+      if (targetTier) {
+        generatedText += "\n\n\n" + generateCalculationBlock(proj, targetTier);
+      }
+    }
+
     setReportModal({
       title: proj.title,
       text: generatedText,
     });
     setIsCopied(false);
   };
+
 
   const handleCopyReport = async () => {
     if (!reportModal) return;

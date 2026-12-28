@@ -26,6 +26,17 @@ export interface PricingTier {
   prices?: Record<string, number>;
 }
 
+interface ReportPriceAccess {
+  email: string;
+  tierId: string;
+}
+
+interface SheetUser {
+  email: string;
+  name: string;
+  role: string;
+}
+
 interface MenuKalkulasiProps {
   projects: Project[];
   jobList: string[];
@@ -114,7 +125,6 @@ function calculateComboPrice(tier: PricingTier, jobs: string[] = []): number {
 
   let total = 0;
 
-  // Hitung bagian Rework / Replace connector
   if (hasRework && hasReplaceConnector) {
     total += getTierPrice(tier, "REWORK_AND_REPLACE_CONNECTOR");
   } else if (hasRework) {
@@ -123,14 +133,12 @@ function calculateComboPrice(tier: PricingTier, jobs: string[] = []): number {
     total += getTierPrice(tier, "REPLACE_CONNECTOR");
   }
 
-  // Jumlahkan harga job lainnya (jika belum diisi di tarif otomatis 0)
   otherJobs.forEach((job) => {
     total += getTierPrice(tier, job);
   });
 
   return total;
 }
-
 
 function classifyJobForPricing(jobs: string[] = []): {
   key: string;
@@ -156,7 +164,6 @@ function classifyJobForPricing(jobs: string[] = []): {
       !(j === "REPLACE_CONNECTOR" || (j.includes("REPLACE") && j.includes("CONNECTOR")))
   );
 
-  // Kombinasi khusus Rework + Replace connector
   if (hasRework && hasReplaceConnector && otherJobs.length === 0) {
     return {
       key: "REWORK_AND_REPLACE_CONNECTOR",
@@ -176,7 +183,6 @@ function classifyJobForPricing(jobs: string[] = []): {
     };
   }
 
-  // Jika hanya 1 job lain dari setting (contoh: REPLACE_XTAL, ASSY_UART)
   if (!hasRework && !hasReplaceConnector && otherJobs.length === 1) {
     return {
       key: otherJobs[0],
@@ -184,7 +190,6 @@ function classifyJobForPricing(jobs: string[] = []): {
     };
   }
 
-  // Kombinasi job lainnya
   const combinedKey = cleaned.sort().join(" + ");
   return {
     key: combinedKey,
@@ -208,6 +213,14 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
   const [draftTiers, setDraftTiers] = useState<PricingTier[]>([]);
   const [isSavingTiers, setIsSavingTiers] = useState(false);
 
+  // State Akses Hitung pada Laporan Teks (Admin dari sheet Users)
+  const [usersList, setUsersList] = useState<SheetUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [reportAccessList, setReportAccessList] = useState<ReportPriceAccess[]>([]);
+  const [newAccessEmail, setNewAccessEmail] = useState("");
+  const [newAccessTierId, setNewAccessTierId] = useState("");
+  const [isSavingAccess, setIsSavingAccess] = useState(false);
+
   const isSoft = theme === "soft";
   const cardBg = isSoft
     ? "bg-[#222834] border-slate-700 text-slate-100"
@@ -218,7 +231,6 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
   const textColor = isSoft ? "text-slate-100" : "text-slate-900";
   const mutedText = isSoft ? "text-slate-400" : "text-slate-500";
 
-  // Bangun daftar field harga otomatis dari jobList di Setting + key standar Rework/Replace connector
   const pricingFields: PricingFieldDef[] = useMemo(() => {
     const fields: PricingFieldDef[] = [
       { key: "REWORK", label: "Rework" },
@@ -230,7 +242,6 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
     jobList.forEach((rawJob) => {
       const upper = rawJob.trim().toUpperCase();
       if (!upper || upper === "RETURN") return;
-      // Hindari duplikasi untuk REWORK_AE / REWORK_BA / REWORK_160_150 & REPLACE_CONNECTOR
       if (upper.includes("REWORK") || upper === "REPLACE_CONNECTOR") return;
       if (!usedKeys.has(upper)) {
         usedKeys.add(upper);
@@ -242,21 +253,46 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
   }, [jobList]);
 
   useEffect(() => {
-    const loadPricingTiers = async () => {
+    const loadSettingsAndUsers = async () => {
       try {
-        const res = await fetch("/api/settings");
-        const data = await res.json();
-        if (data.success && Array.isArray(data.pricingTiers) && data.pricingTiers.length > 0) {
-          setPricingTiers(data.pricingTiers);
-          setSelectedTierId(data.pricingTiers[0].id);
+        const [settingsRes, usersRes] = await Promise.all([
+          fetch("/api/settings"),
+          fetch("/api/users"),
+        ]);
+
+        const settingsData = await settingsRes.json();
+        if (
+          settingsData.success &&
+          Array.isArray(settingsData.pricingTiers) &&
+          settingsData.pricingTiers.length > 0
+        ) {
+          setPricingTiers(settingsData.pricingTiers);
+          setSelectedTierId(settingsData.pricingTiers[0].id);
+        }
+        if (settingsData.success && Array.isArray(settingsData.reportPriceAccess)) {
+          setReportAccessList(settingsData.reportPriceAccess);
+        }
+
+        const usersData = await usersRes.json();
+        if (usersData.success && Array.isArray(usersData.users)) {
+          // Tampilkan admin & observer (non super_admin), urutkan admin di atas
+          const filtered = (usersData.users as SheetUser[])
+            .filter((u) => u.role.toLowerCase() !== "super_admin")
+            .sort((a, b) => {
+              if (a.role === "admin" && b.role !== "admin") return -1;
+              if (a.role !== "admin" && b.role === "admin") return 1;
+              return a.name.localeCompare(b.name);
+            });
+          setUsersList(filtered);
         }
       } catch (err) {
-        console.error("Gagal memuat tarif:", err);
+        console.error("Gagal memuat tarif/users:", err);
       } finally {
         setLoadingTiers(false);
+        setLoadingUsers(false);
       }
     };
-    loadPricingTiers();
+    loadSettingsAndUsers();
   }, []);
 
   const selectedProject = useMemo(() => {
@@ -318,7 +354,6 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
     const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
     const grandTotal = rows.reduce((sum, r) => sum + r.totalPrice, 0);
 
-    // Format teks siap salin (lurus pakai spasi agar konsisten di semua editor)
     const GAP = "    ";
 
     const col1Texts = ["Pekerjaan", ...rows.map((r) => r.label), "Total"];
@@ -490,6 +525,48 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
     } finally {
       setIsSavingTiers(false);
     }
+  };
+
+  // Handler Akses Hitung Laporan Teks (Admin)
+  const handleSaveReportAccess = async (updatedList: ReportPriceAccess[]) => {
+    setIsSavingAccess(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportPriceAccess: updatedList }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setReportAccessList(updatedList);
+      } else {
+        alert("Gagal menyimpan akses: " + (data.error || "Unknown error"));
+      }
+    } catch {
+      alert("Terjadi kesalahan jaringan.");
+    } finally {
+      setIsSavingAccess(false);
+    }
+  };
+
+  const handleAddReportAccess = async () => {
+    const cleanEmail = newAccessEmail.trim().toLowerCase();
+    const chosenTierId = newAccessTierId || pricingTiers[0]?.id || "";
+    if (!cleanEmail || !chosenTierId) {
+      alert("Pilih admin dan tarif terlebih dahulu.");
+      return;
+    }
+    const filtered = reportAccessList.filter((a) => a.email.toLowerCase() !== cleanEmail);
+    const updated = [...filtered, { email: cleanEmail, tierId: chosenTierId }];
+    setNewAccessEmail("");
+    await handleSaveReportAccess(updated);
+  };
+
+  const handleRemoveReportAccess = async (emailToRemove: string) => {
+    const updated = reportAccessList.filter(
+      (a) => a.email.toLowerCase() !== emailToRemove.toLowerCase()
+    );
+    await handleSaveReportAccess(updated);
   };
 
   return (
@@ -752,6 +829,119 @@ export default function MenuKalkulasi({ projects, jobList, theme }: MenuKalkulas
           </p>
         </div>
       )}
+
+      {/* CARD AKSES HITUNG DI LAPORAN TEKS (KHUSUS ADMIN) */}
+      <div className={`border rounded-2xl p-6 shadow-xs space-y-4 ${cardBg}`}>
+        <div>
+          <h3 className={`font-extrabold text-base ${textColor}`}>
+            Akses Hitung pada Laporan Teks (Admin)
+          </h3>
+          <p className={`text-xs ${mutedText}`}>
+            Admin yang didaftarkan di sini akan otomatis melihat blok kalkulasi harga di bawah
+            laporan teks (tanpa membuka tab Kalkulasi).
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <div className="sm:col-span-6">
+            {loadingUsers ? (
+              <div
+                className={`w-full border rounded-xl px-3.5 py-2 text-xs ${mutedText} ${subBg}`}
+              >
+                Memuat daftar admin...
+              </div>
+            ) : (
+              <select
+                value={newAccessEmail}
+                onChange={(e) => setNewAccessEmail(e.target.value)}
+                className={`w-full border rounded-xl px-3.5 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                  isSoft
+                    ? "bg-[#1a1f2c] border-slate-600 text-slate-100"
+                    : "bg-white border-slate-300 text-slate-800"
+                }`}
+              >
+                <option value="">-- Pilih Admin dari Spreadsheet --</option>
+                {usersList.map((u) => (
+                  <option key={u.email} value={u.email}>
+                    {u.name} — {u.email} ({u.role})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div className="sm:col-span-3">
+            <select
+              value={newAccessTierId || pricingTiers[0]?.id || ""}
+              onChange={(e) => setNewAccessTierId(e.target.value)}
+              className={`w-full border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                isSoft
+                  ? "bg-[#1a1f2c] border-slate-600 text-slate-100"
+                  : "bg-white border-slate-300 text-slate-800"
+              }`}
+            >
+              {pricingTiers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Tarif: {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-3">
+            <button
+              type="button"
+              disabled={isSavingAccess || !newAccessEmail}
+              onClick={handleAddReportAccess}
+              className="w-full py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <Plus size={14} /> Tambah Akses
+            </button>
+          </div>
+        </div>
+
+        {reportAccessList.length === 0 ? (
+          <div
+            className={`p-4 rounded-xl border border-dashed text-center text-xs ${mutedText} ${
+              isSoft ? "border-slate-700" : "border-slate-300"
+            }`}
+          >
+            Belum ada admin yang diberi akses hitung di laporan teks.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {reportAccessList.map((entry) => {
+              const tierLabel =
+                pricingTiers.find((t) => t.id === entry.tierId)?.label || entry.tierId;
+              const matchedUser = usersList.find(
+                (u) => u.email.toLowerCase() === entry.email.toLowerCase()
+              );
+              return (
+                <div
+                  key={entry.email}
+                  className={`flex items-center justify-between px-4 py-2.5 rounded-xl border text-xs ${subBg}`}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`font-bold ${textColor}`}>
+                      {matchedUser ? `${matchedUser.name} (${entry.email})` : entry.email}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 font-bold border border-emerald-500/30">
+                      Tarif: {tierLabel}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSavingAccess}
+                    onClick={() => handleRemoveReportAccess(entry.email)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+                    title="Cabut akses"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* MODAL KELOLA TARIF */}
       {isSettingOpen && (

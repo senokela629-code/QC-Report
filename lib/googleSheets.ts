@@ -40,6 +40,11 @@ export interface PricingTier {
   prices?: Record<string, number>;
 }
 
+export interface ReportPriceAccess {
+  email: string;
+  tierId: string;
+}
+
 export interface SystemAutoDetailPayload {
   projectId: string;
   projectTitle: string;
@@ -569,7 +574,6 @@ export async function deleteProjectAndRestoreStock(projectId: string) {
     throw new Error("Project tidak ditemukan di database.");
   }
 
-  // 1. Cari sheetId tab "Projects" untuk menghapus barisnya secara fisik
   const spreadsheetMeta = await sheets.spreadsheets.get({
     spreadsheetId: SPREADSHEET_ID,
   });
@@ -596,7 +600,6 @@ export async function deleteProjectAndRestoreStock(projectId: string) {
     },
   });
 
-  // 2. Hitung seluruh stok yang terpakai (Job BOM + Additional Component) lalu kembalikan ke stok
   try {
     const { jobBom } = await getAppSettings();
     const usedStockMap = calculateRequiredStockFromItems(targetItems, jobBom || {});
@@ -654,7 +657,7 @@ export async function deleteProjectAndRestoreStock(projectId: string) {
           stockId: resItem.stockId,
           name: resItem.name,
           category: resItem.category,
-          usedQty: -resItem.delta, // negatif artinya bertambah kembali (+)
+          usedQty: -resItem.delta,
           stockAfterTransaction: resItem.finalQty,
         })),
       };
@@ -704,6 +707,11 @@ export async function getAppSettings() {
       rework: 15000,
       replace_connector: 7500,
       rework_and_replace_connector: 22500,
+      prices: {
+        REWORK: 15000,
+        REPLACE_CONNECTOR: 7500,
+        REWORK_AND_REPLACE_CONNECTOR: 22500,
+      },
     },
     {
       id: "pa_bimo",
@@ -711,8 +719,14 @@ export async function getAppSettings() {
       rework: 20000,
       replace_connector: 15000,
       rework_and_replace_connector: 35000,
+      prices: {
+        REWORK: 20000,
+        REPLACE_CONNECTOR: 15000,
+        REWORK_AND_REPLACE_CONNECTOR: 35000,
+      },
     },
   ];
+  const defaultReportPriceAccess: ReportPriceAccess[] = [];
 
   if (!SPREADSHEET_ID) {
     return {
@@ -720,6 +734,7 @@ export async function getAppSettings() {
       ngReasons: defaultNgReasons,
       jobBom: defaultJobBom,
       pricingTiers: defaultPricingTiers,
+      reportPriceAccess: defaultReportPriceAccess,
     };
   }
   const sheets = await getSheetsClient();
@@ -734,6 +749,7 @@ export async function getAppSettings() {
     let ngReasons = defaultNgReasons;
     let jobBom = defaultJobBom;
     let pricingTiers = defaultPricingTiers;
+    let reportPriceAccess = defaultReportPriceAccess;
 
     for (let i = 1; i < rows.length; i++) {
       if (rows[i][0] === "JOB_LIST") {
@@ -753,24 +769,33 @@ export async function getAppSettings() {
           }
         } catch {}
       }
+      if (rows[i][0] === "REPORT_PRICE_ACCESS") {
+        try {
+          const parsed = JSON.parse(rows[i][1]);
+          if (Array.isArray(parsed)) {
+            reportPriceAccess = parsed;
+          }
+        } catch {}
+      }
     }
-    return { jobs, ngReasons, jobBom, pricingTiers };
+    return { jobs, ngReasons, jobBom, pricingTiers, reportPriceAccess };
   } catch {
     return {
       jobs: defaultJobs,
       ngReasons: defaultNgReasons,
       jobBom: defaultJobBom,
       pricingTiers: defaultPricingTiers,
+      reportPriceAccess: defaultReportPriceAccess,
     };
   }
 }
-
 
 export async function saveAppSettings(
   jobs: string[],
   ngReasons: string[],
   jobBom?: JobBomMap,
-  pricingTiers?: PricingTier[]
+  pricingTiers?: PricingTier[],
+  reportPriceAccess?: ReportPriceAccess[]
 ) {
   if (!SPREADSHEET_ID) return;
   const sheets = await getSheetsClient();
@@ -813,8 +838,10 @@ export async function saveAppSettings(
   if (pricingTiers !== undefined) {
     await saveKey("PRICING_TIERS", JSON.stringify(pricingTiers));
   }
+  if (reportPriceAccess !== undefined) {
+    await saveKey("REPORT_PRICE_ACCESS", JSON.stringify(reportPriceAccess));
+  }
 }
-
 
 export async function getJobSettings() {
   const settings = await getAppSettings();
@@ -823,7 +850,7 @@ export async function getJobSettings() {
 
 export async function saveJobSettings(jobs: string[]) {
   const settings = await getAppSettings();
-  await saveAppSettings(jobs, settings.ngReasons, settings.jobBom);
+  await saveAppSettings(jobs, settings.ngReasons, settings.jobBom, settings.pricingTiers, settings.reportPriceAccess);
 }
 
 // ============================================================================
@@ -1185,7 +1212,6 @@ export async function renameOrUpdateStockItem(
     throw new Error("Item stok tidak ditemukan.");
   }
 
-  // Cegah duplikasi nama pada kategori yang sama
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i];
     if (
@@ -1272,7 +1298,6 @@ export async function deleteStockItem(stockId: string, actor: string) {
     throw new Error("Item stok tidak ditemukan.");
   }
 
-  // Ambil sheetId tab Stocks untuk hapus baris secara fisik
   const meta = await sheets.spreadsheets.get({
     spreadsheetId: SPREADSHEET_ID,
   });
@@ -1302,7 +1327,6 @@ export async function deleteStockItem(stockId: string, actor: string) {
     },
   });
 
-  // Catat penghapusan ke Audit Log
   const historyId = `HIS-DEL-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   const nowIso = new Date().toISOString();
 
@@ -1345,7 +1369,6 @@ export async function syncStockFromProjects(actor: string) {
   const jobBom = settings.jobBom || {};
   const historyRows = historyRes.data.values || [];
 
-  // 1. Hitung total pemakaian yang SEHARUSNYA terjadi dari seluruh project aktif
   const expectedUsageMap: {
     [key: string]: {
       stockId: string;
@@ -1382,7 +1405,6 @@ export async function syncStockFromProjects(actor: string) {
     });
   }
 
-  // 2. Hitung total yang SUDAH pernah dipotong/dikembalikan oleh "System Auto" di StockHistory
   const alreadyDeductedMap: {
     [key: string]: {
       stockId: string;
@@ -1414,7 +1436,6 @@ export async function syncStockFromProjects(actor: string) {
                 totalQty: 0,
               };
             }
-            // usedQty positif = terpakai (stok berkurang), negatif = dikembalikan (stok bertambah)
             alreadyDeductedMap[key].totalQty += Number(ct.usedQty) || 0;
           }
         }
@@ -1422,10 +1443,9 @@ export async function syncStockFromProjects(actor: string) {
         // Lewati jika JSON tidak valid
       }
     } else {
-      // Kompatibilitas untuk log System Auto versi lama tanpa JSON
       const cat: "module" | "komponen" = r[2] === "module" ? "module" : "komponen";
       const name = (r[3] || "").trim();
-      const delta = parseInt(r[5]) || 0; // biasanya negatif untuk KELUAR
+      const delta = parseInt(r[5]) || 0;
       if (!name || delta === 0) continue;
       const key = `${cat}::${name.toLowerCase()}`;
       if (!alreadyDeductedMap[key]) {
@@ -1440,7 +1460,6 @@ export async function syncStockFromProjects(actor: string) {
     }
   }
 
-  // 3. Bandingkan selisih (expected - alreadyDeducted)
   const allKeys = new Set([
     ...Object.keys(expectedUsageMap),
     ...Object.keys(alreadyDeductedMap),
@@ -1489,7 +1508,6 @@ export async function syncStockFromProjects(actor: string) {
     };
   }
 
-  // 4. Eksekusi perubahan stok secara batch
   const updatedResults = await batchUpdateStocks(
     syncEntries,
     actor,
@@ -1504,7 +1522,6 @@ export async function syncStockFromProjects(actor: string) {
     };
   }
 
-  // 5. Catat ringkasan hasil sinkronisasi ke StockHistory
   const jobBreakdown: SystemAutoDetailPayload["jobBreakdown"] = [];
   Object.entries(projectJobTotals).forEach(([jName, count]) => {
     const recipe = jobBom[jName] || [];
@@ -1571,3 +1588,38 @@ export async function syncStockFromProjects(actor: string) {
   };
 }
 
+export interface SheetUser {
+  email: string;
+  name: string;
+  role: string;
+}
+
+export async function getUsersList(): Promise<SheetUser[]> {
+  if (!SPREADSHEET_ID) return [];
+  const sheets = await getSheetsClient();
+
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: SPREADSHEET_ID,
+      range: USERS_RANGE,
+    });
+    const rows = res.data.values || [];
+    const users: SheetUser[] = [];
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (r[0] && r[0].trim()) {
+        users.push({
+          email: r[0].trim(),
+          name: (r[1] || r[0]).trim(),
+          role: (r[2] || "observer").trim(),
+        });
+      }
+    }
+
+    return users;
+  } catch (error) {
+    console.error("Error getUsersList:", error);
+    return [];
+  }
+}
