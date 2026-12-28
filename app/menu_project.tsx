@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import {
   Upload, Plus, Trash2, Edit, CheckCircle, XCircle, Calendar,
   Package, ArrowRight, Image as ImageIcon, Camera, X, Info, Loader2, PenTool,
-  FileText, Copy, Check
+  FileText, Copy, Check, ZoomIn, ZoomOut, RotateCcw
 } from "lucide-react";
 import PhotoAnnotatorModal from "./components/PhotoAnnotatorModal";
 
@@ -204,8 +204,6 @@ function generateTextReport(proj: Project): string {
   return output.join("\n");
 }
 
-
-
 export default function MenuProject({
   projects,
   loading,
@@ -232,6 +230,16 @@ export default function MenuProject({
     text: string;
   } | null>(null);
   const [isCopied, setIsCopied] = useState(false);
+
+  // State lightbox preview gambar full size & zoom
+  const [previewImage, setPreviewImage] = useState<{
+    src: string;
+    title: string;
+  } | null>(null);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
   // State modal coretan / anotasi foto
   const [annotatorTarget, setAnnotatorTarget] = useState<{
@@ -307,6 +315,66 @@ export default function MenuProject({
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 2000);
     }
+  };
+
+  const handleOpenImagePreview = (src: string, title: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (!src) return;
+    setPreviewImage({ src, title });
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  };
+
+  const handleCloseImagePreview = () => {
+    setPreviewImage(null);
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+    setIsDragging(false);
+  };
+
+  const handleZoomIn = () => {
+    setZoomScale((prev) => Math.min(4, Number((prev + 0.5).toFixed(2))));
+  };
+
+  const handleZoomOut = () => {
+    setZoomScale((prev) => {
+      const next = Math.max(1, Number((prev - 0.5).toFixed(2)));
+      if (next === 1) setPanOffset({ x: 0, y: 0 });
+      return next;
+    });
+  };
+
+  const handleResetZoom = () => {
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  };
+
+  const handleWheelZoom = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.25 : -0.25;
+    setZoomScale((prev) => {
+      const next = Math.min(4, Math.max(1, Number((prev + delta).toFixed(2))));
+      if (next === 1) setPanOffset({ x: 0, y: 0 });
+      return next;
+    });
+  };
+
+  const handleMouseDownPan = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (zoomScale <= 1) return;
+    setIsDragging(true);
+    setDragStart({ x: e.clientX - panOffset.x, y: e.clientY - panOffset.y });
+  };
+
+  const handleMouseMovePan = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isDragging || zoomScale <= 1) return;
+    setPanOffset({
+      x: e.clientX - dragStart.x,
+      y: e.clientY - dragStart.y,
+    });
+  };
+
+  const handleMouseUpPan = () => {
+    setIsDragging(false);
   };
 
   const getNextQcTitle = () => {
@@ -1436,9 +1504,19 @@ export default function MenuProject({
                 {selectedProject.receiptPhoto && (
                   <div>
                     <span className={`text-xs block mb-1 font-semibold ${mutedText}`}>Foto Resi:</span>
-                    <a href={selectedProject.receiptPhoto} target="_blank" rel="noreferrer" className={`block w-24 h-16 rounded-lg overflow-hidden border hover:opacity-90 transition ${isSoft ? "border-slate-700" : "border-slate-300"}`}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenImagePreview(
+                          selectedProject.receiptPhoto,
+                          `${selectedProject.title} — Foto Resi`
+                        )
+                      }
+                      className={`block w-24 h-16 rounded-lg overflow-hidden border hover:opacity-90 transition cursor-zoom-in ${isSoft ? "border-slate-700" : "border-slate-300"}`}
+                      title="Klik untuk perbesar foto resi"
+                    >
                       <img src={selectedProject.receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
-                    </a>
+                    </button>
                   </div>
                 )}
               </div>
@@ -1451,9 +1529,26 @@ export default function MenuProject({
                     const resolvedType = deriveTypeFromJobs(item.jobs, item.typeItem || "AE");
                     return (
                       <div key={idx} className={`border rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                        <div className={`w-full sm:w-28 h-28 rounded-xl overflow-hidden relative shrink-0 border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-300"}`}>
+                        <div
+                          onClick={() =>
+                            item.photo &&
+                            handleOpenImagePreview(
+                              item.photo,
+                              `${selectedProject.title} — Item #${item.id}`
+                            )
+                          }
+                          className={`w-full sm:w-28 h-28 rounded-xl overflow-hidden relative shrink-0 border group ${
+                            item.photo ? "cursor-zoom-in" : ""
+                          } ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-300"}`}
+                          title={item.photo ? "Klik untuk perbesar gambar" : undefined}
+                        >
                           {item.photo ? (
-                            <img src={item.photo} alt={`Item ${item.id}`} className="w-full h-full object-cover" />
+                            <>
+                              <img src={item.photo} alt={`Item ${item.id}`} className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105" />
+                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition flex items-center justify-center opacity-0 group-hover:opacity-100">
+                                <ZoomIn size={20} className="text-white drop-shadow" />
+                              </div>
+                            </>
                           ) : (
                             <div className={`w-full h-full flex items-center justify-center text-xs ${mutedText}`}>No Photo</div>
                           )}
@@ -1673,6 +1768,97 @@ export default function MenuProject({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PREVIEW GAMBAR FULL SIZE & ZOOM */}
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/90 backdrop-blur-xs flex flex-col"
+          onClick={handleCloseImagePreview}
+        >
+          {/* Top Bar */}
+          <div
+            className="flex items-center justify-between px-4 sm:px-6 py-3 bg-black/60 border-b border-white/10 text-white shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-bold truncate pr-4">
+              {previewImage.title}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={zoomScale <= 1}
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
+                title="Perkecil"
+              >
+                <ZoomOut size={16} />
+              </button>
+              <span className="text-xs font-mono font-bold w-12 text-center select-none">
+                {Math.round(zoomScale * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={zoomScale >= 4}
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
+                title="Perbesar"
+              >
+                <ZoomIn size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={handleResetZoom}
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition"
+                title="Reset Zoom"
+              >
+                <RotateCcw size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseImagePreview}
+                className="p-2 rounded-lg bg-rose-600/80 hover:bg-rose-600 transition ml-1"
+                title="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* Area Gambar */}
+          <div
+            className={`flex-1 overflow-hidden flex items-center justify-center p-4 select-none ${
+              zoomScale > 1 ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
+            }`}
+            onWheel={handleWheelZoom}
+            onMouseDown={handleMouseDownPan}
+            onMouseMove={handleMouseMovePan}
+            onMouseUp={handleMouseUpPan}
+            onMouseLeave={handleMouseUpPan}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              if (zoomScale > 1) handleResetZoom();
+              else setZoomScale(2);
+            }}
+          >
+            <img
+              src={previewImage.src}
+              alt={previewImage.title}
+              draggable={false}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoomScale})`,
+                transition: isDragging ? "none" : "transform 0.15s ease-out",
+              }}
+              className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+            />
+          </div>
+
+          <div className="text-center text-[11px] text-white/60 pb-3 select-none pointer-events-none">
+            Scroll atau klik tombol +/- untuk zoom &bull; Klik ganda untuk zoom cepat &bull; Geser saat di-zoom
           </div>
         </div>
       )}
