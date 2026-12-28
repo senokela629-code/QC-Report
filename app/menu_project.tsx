@@ -968,37 +968,35 @@ export default function MenuProject({
                     <span className={`text-xs font-bold group-hover:underline flex items-center gap-1 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>
                       Lihat Detail QC <ArrowRight size={14} />
                     </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={(e) => handleOpenReportModal(proj, e)}
-                        className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-emerald-400 hover:bg-slate-800" : "text-slate-500 hover:text-emerald-600 hover:bg-slate-100"}`}
-                        title="Buat Laporan Teks"
-                      >
-                        <FileText size={16} />
-                      </button>
-                      {(userRole === "admin" || userRole === "super_admin") && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => handleOpenEditProject(proj, e)}
-                            className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800" : "text-slate-500 hover:text-indigo-600 hover:bg-slate-100"}`}
-                            title="Edit Project"
-                          >
-                            <Edit size={16} />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isDeletingThis}
-                            onClick={(e) => handleDeleteProject(proj, e)}
-                            className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50" : "text-slate-500 hover:text-rose-600 hover:bg-rose-50"}`}
-                            title="Hapus Project & Kembalikan Stok"
-                          >
-                            {isDeletingThis ? <Loader2 size={16} className="animate-spin text-rose-500" /> : <Trash2 size={16} />}
-                          </button>
-                        </>
-                      )}
-                    </div>
+                    {(userRole === "admin" || userRole === "super_admin") && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenReportModal(proj, e)}
+                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-emerald-400 hover:bg-slate-800" : "text-slate-500 hover:text-emerald-600 hover:bg-slate-100"}`}
+                          title="Buat Laporan Teks"
+                        >
+                          <FileText size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenEditProject(proj, e)}
+                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800" : "text-slate-500 hover:text-indigo-600 hover:bg-slate-100"}`}
+                          title="Edit Project"
+                        >
+                          <Edit size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={(e) => handleDeleteProject(proj, e)}
+                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50" : "text-slate-500 hover:text-rose-600 hover:bg-rose-50"}`}
+                          title="Hapus Project & Kembalikan Stok"
+                        >
+                          {isDeletingThis ? <Loader2 size={16} className="animate-spin text-rose-500" /> : <Trash2 size={16} />}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1444,30 +1442,32 @@ export default function MenuProject({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={(e) => handleOpenReportModal(selectedProject, e)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-500 hover:bg-indigo-600 text-white shadow-sm transition"
-                  title="Buat Laporan Teks dari Project ini"
-                >
-                  <FileText size={14} />
-                  <span>Laporan</span>
-                </button>
-
                 {(userRole === "admin" || userRole === "super_admin") && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      const projToEdit = selectedProject;
-                      setSelectedProject(null);
-                      handleOpenEditProject(projToEdit, e);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-sm transition"
-                    title="Edit Project ini"
-                  >
-                    <Edit size={14} />
-                    <span>Edit</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => handleOpenReportModal(selectedProject, e)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-500 hover:bg-indigo-600 text-white shadow-sm transition"
+                      title="Buat Laporan Teks dari Project ini"
+                    >
+                      <FileText size={14} />
+                      <span>Laporan</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        const projToEdit = selectedProject;
+                        setSelectedProject(null);
+                        handleOpenEditProject(projToEdit, e);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-sm transition"
+                      title="Edit Project ini"
+                    >
+                      <Edit size={14} />
+                      <span>Edit</span>
+                    </button>
+                  </>
                 )}
 
                 <button
