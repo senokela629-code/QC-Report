@@ -387,7 +387,7 @@ export default function Home() {
             }`}
           >
             <Package size={16} />
-            <span>Daftar Project QC ({projects.length})</span>
+            <span>Project ({projects.length})</span>
           </button>
 
           <button
@@ -402,7 +402,7 @@ export default function Home() {
             }`}
           >
             <Layers size={16} />
-            <span>Cek Stock (Module & Komponen)</span>
+            <span>Stock</span>
           </button>
 
           <button
@@ -417,7 +417,7 @@ export default function Home() {
             }`}
           >
             <Calculator size={16} />
-            <span>Estimasi</span>
+            <span>Estimate</span>
           </button>
 
           {userRole === "super_admin" && (
@@ -433,7 +433,7 @@ export default function Home() {
               }`}
             >
               <DollarSign size={16} />
-              <span>Kalkulasi</span>
+              <span>Calculate</span>
             </button>
           )}
 
@@ -450,7 +450,7 @@ export default function Home() {
               }`}
             >
               <Wallet size={16} />
-              <span>Pembayaran</span>
+              <span>Payment</span>
             </button>
           )}
         </div>
