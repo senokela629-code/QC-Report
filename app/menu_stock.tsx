@@ -713,7 +713,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                                   : "bg-white border-indigo-500 text-slate-900"
                               }`}
                             />
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center justify-end gap-1.5 shrink-0">
                               <input
                                 type="number"
                                 min={0}
