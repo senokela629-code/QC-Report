@@ -631,26 +631,26 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
 
           return (
             <div key={cat} className={`border rounded-2xl p-5 shadow-xs flex flex-col ${cardBg}`}>
-              <div className={`flex items-center justify-between gap-2 pb-3 mb-4 border-b ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
-                <div className="flex items-center gap-2 min-w-0">
+              <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 mb-4 border-b ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div className={`p-2 rounded-xl shrink-0 ${isModule ? "bg-amber-500/15 text-amber-500" : "bg-indigo-500/15 text-indigo-500"}`}>
                     {isModule ? <Layers size={18} /> : <Cpu size={18} />}
                   </div>
                   <div className="min-w-0">
-                    <h3 className={`font-extrabold text-base truncate ${textColor}`}>
+                    <h3 className={`font-extrabold text-base ${textColor}`}>
                       {isModule ? "Stock Module" : "Stock Komponen"}
                     </h3>
-                    <span className={`text-[11px] ${mutedText}`}>
+                    <span className={`text-[11px] block ${mutedText}`}>
                       {filteredList.length} jenis terdaftar
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                <div className="flex items-center justify-center sm:justify-end gap-2 shrink-0 flex-wrap">
                   <button
                     type="button"
                     onClick={() => handleOpenCopyStock(cat)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
                       isSoft
                         ? "bg-[#1a1f2c] border-slate-600 text-slate-200 hover:bg-slate-800"
                         : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
@@ -662,7 +662,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                   </button>
 
                   <span
-                    className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                    className={`text-xs font-bold px-3 py-1.5 rounded-full ${
                       isModule
                         ? isSoft
                           ? "bg-amber-950 text-amber-300 border border-amber-800"
