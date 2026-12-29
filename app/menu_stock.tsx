@@ -828,7 +828,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
             <History className="text-indigo-500" size={20} />
             <div>
               <h3 className={`font-extrabold text-base ${textColor}`}>
-                Riwayat Perubahan Stock (Audit Log)
+                History
               </h3>
               <p className={`text-xs ${mutedText}`}>
                 Setiap penambahan, pengurangan, maupun pemakaian otomatis project tercatat rapi ke Google Sheets.
