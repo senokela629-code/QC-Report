@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import {
   Plus, Trash2, Edit, Upload, X, Layers, Cpu, History,
-  Search, Check, RefreshCw, ArrowUpRight, ArrowDownRight, Eye, Wrench, RotateCcw, Loader2
+  Search, Check, RefreshCw, ArrowUpRight, ArrowDownRight, Eye, Wrench, RotateCcw, Loader2, Copy
 } from "lucide-react";
 
 interface StockItem {
@@ -72,6 +72,12 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
 
   const [selectedAutoLog, setSelectedAutoLog] = useState<StockHistoryItem | null>(null);
 
+  const [copyStockModal, setCopyStockModal] = useState<{
+    title: string;
+    text: string;
+  } | null>(null);
+  const [copiedStockText, setCopiedStockText] = useState(false);
+
   const [batchCategory, setBatchCategory] = useState<"komponen" | "module">("komponen");
   const [batchRows, setBatchRows] = useState<
     { isNew: boolean; stockId: string; newName: string; amount: string }[]
@@ -107,7 +113,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
     }
   };
 
-    const handleSyncStock = async () => {
+  const handleSyncStock = async () => {
     if (syncingStock) return;
     const confirmed = window.confirm(
       "Sinkronkan stok sekarang?\n\nSistem akan membaca ulang setting kuota komponen & module terbaru, lalu menghitung selisihnya terhadap seluruh laporan QC yang sudah ada."
@@ -132,6 +138,68 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
     }
   };
 
+  const handleOpenCopyStock = (category: "module" | "komponen") => {
+    const list = stocks.filter((s) => s.category === category);
+    if (list.length === 0) {
+      alert(`Belum ada data ${category === "module" ? "module" : "komponen"} untuk di-copy.`);
+      return;
+    }
+
+    let text = "";
+
+    if (category === "module") {
+      const lines = list.map((item) => `- ${item.name} = *${item.quantity}*`);
+      text = `Stok Module:\n${lines.join("\n")}`;
+    } else {
+      const krisis = list.filter((item) => item.quantity <= 5);
+      const aman = list.filter((item) => item.quantity > 5);
+
+      const maxNameLen = Math.max(...list.map((i) => i.name.length), 0);
+      const formatLine = (name: string, qty: number) =>
+        `- ${name.padEnd(maxNameLen, " ")} = *${qty}*`;
+
+      const sections: string[] = [];
+
+      if (krisis.length > 0) {
+        sections.push(
+          `stok komponen yang krisis:\n${krisis
+            .map((item) => formatLine(item.name, item.quantity))
+            .join("\n")}`
+        );
+      } else {
+        sections.push(`stok komponen yang krisis:\n- (Tidak ada)`);
+      }
+
+      if (aman.length > 0) {
+        sections.push(
+          `sisa komponen yang aman:\n${aman
+            .map((item) => formatLine(item.name, item.quantity))
+            .join("\n")}`
+        );
+      } else {
+        sections.push(`sisa komponen yang aman:\n- (Tidak ada)`);
+      }
+
+      text = sections.join("\n\n");
+    }
+
+    setCopiedStockText(false);
+    setCopyStockModal({
+      title: category === "module" ? "Copy Stock Module" : "Copy Stock Komponen",
+      text,
+    });
+  };
+
+  const handleCopyStockToClipboard = async () => {
+    if (!copyStockModal) return;
+    try {
+      await navigator.clipboard.writeText(copyStockModal.text);
+      setCopiedStockText(true);
+      setTimeout(() => setCopiedStockText(false), 2000);
+    } catch {
+      alert("Gagal menyalin otomatis. Silakan blok teksnya lalu copy manual.");
+    }
+  };
 
   const handleAddBatchRow = () => {
     setBatchRows((prev) => [...prev, { isNew: false, stockId: "", newName: "", amount: "" }]);
@@ -500,7 +568,7 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
         </div>
       )}
 
-            {/* 2. BAR PENCARIAN & REFRESH */}
+      {/* 2. BAR PENCARIAN & REFRESH */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search size={16} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${mutedText}`} />
@@ -550,7 +618,6 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
         </div>
       </div>
 
-
       {/* 3. DUA KOLOM UTAMA: STOCK MODULE & STOCK KOMPONEN */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {(["module", "komponen"] as const).map((cat) => {
@@ -563,13 +630,13 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
 
           return (
             <div key={cat} className={`border rounded-2xl p-5 shadow-xs flex flex-col ${cardBg}`}>
-              <div className={`flex items-center justify-between pb-3 mb-4 border-b ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
-                <div className="flex items-center gap-2">
-                  <div className={`p-2 rounded-xl ${isModule ? "bg-amber-500/15 text-amber-500" : "bg-indigo-500/15 text-indigo-500"}`}>
+              <div className={`flex items-center justify-between gap-2 pb-3 mb-4 border-b ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className={`p-2 rounded-xl shrink-0 ${isModule ? "bg-amber-500/15 text-amber-500" : "bg-indigo-500/15 text-indigo-500"}`}>
                     {isModule ? <Layers size={18} /> : <Cpu size={18} />}
                   </div>
-                  <div>
-                    <h3 className={`font-extrabold text-base ${textColor}`}>
+                  <div className="min-w-0">
+                    <h3 className={`font-extrabold text-base truncate ${textColor}`}>
                       {isModule ? "Stock Module" : "Stock Komponen"}
                     </h3>
                     <span className={`text-[11px] ${mutedText}`}>
@@ -577,19 +644,36 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                     </span>
                   </div>
                 </div>
-                <span
-                  className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                    isModule
-                      ? isSoft
-                        ? "bg-amber-950 text-amber-300 border border-amber-800"
-                        : "bg-amber-50 text-amber-700 border border-amber-200"
-                      : isSoft
-                      ? "bg-indigo-950 text-indigo-300 border border-indigo-800"
-                      : "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                  }`}
-                >
-                  Total: {filteredList.reduce((acc, item) => acc + item.quantity, 0)} Pcs
-                </span>
+
+                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCopyStock(cat)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition ${
+                      isSoft
+                        ? "bg-[#1a1f2c] border-slate-600 text-slate-200 hover:bg-slate-800"
+                        : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
+                    }`}
+                    title={`Copy daftar stok ${isModule ? "module" : "komponen"}`}
+                  >
+                    <Copy size={12} />
+                    <span>Copy Stock</span>
+                  </button>
+
+                  <span
+                    className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                      isModule
+                        ? isSoft
+                          ? "bg-amber-950 text-amber-300 border border-amber-800"
+                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                        : isSoft
+                        ? "bg-indigo-950 text-indigo-300 border border-indigo-800"
+                        : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                    }`}
+                  >
+                    Total: {filteredList.reduce((acc, item) => acc + item.quantity, 0)} Pcs
+                  </span>
+                </div>
               </div>
 
               {loadingStock ? (
@@ -1121,6 +1205,64 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                 }`}
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL COPY STOCK */}
+      {copyStockModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className={`rounded-3xl max-w-lg w-full flex flex-col shadow-2xl overflow-hidden border ${cardBg}`}>
+            <div className={`px-6 py-4 flex items-center justify-between border-b shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700 text-slate-100" : "bg-slate-900 text-white border-slate-800"}`}>
+              <h3 className="font-extrabold text-base flex items-center gap-2">
+                <Copy size={17} className="text-indigo-400" />
+                <span>{copyStockModal.title}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCopyStockModal(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-5">
+              <textarea
+                readOnly
+                value={copyStockModal.text}
+                rows={12}
+                className={`w-full rounded-2xl border p-4 font-mono text-xs leading-relaxed focus:outline-none ${
+                  isSoft
+                    ? "bg-[#1a1f2c] border-slate-700 text-slate-100"
+                    : "bg-slate-50 border-slate-200 text-slate-800"
+                }`}
+              />
+            </div>
+
+            <div className={`px-6 py-4 border-t flex items-center justify-end gap-2 shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+              <button
+                type="button"
+                onClick={() => setCopyStockModal(null)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                  isSoft ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyStockToClipboard}
+                className={`px-5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition shadow-sm ${
+                  copiedStockText
+                    ? "bg-emerald-600 text-white"
+                    : "bg-indigo-600 hover:bg-indigo-700 text-white"
+                }`}
+              >
+                {copiedStockText ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedStockText ? "Tersalin!" : "Copy Teks"}</span>
               </button>
             </div>
           </div>
