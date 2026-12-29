@@ -151,8 +151,9 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
       const lines = list.map((item) => `- ${item.name} = *${item.quantity}*`);
       text = `Stok Module:\n${lines.join("\n")}`;
     } else {
-      const krisis = list.filter((item) => item.quantity <= 5);
-      const aman = list.filter((item) => item.quantity > 5);
+      const krisis = list.filter((item) => item.quantity <= 25);
+      const aman = list.filter((item) => item.quantity > 25);
+
 
       const maxNameLen = Math.max(...list.map((i) => i.name.length), 0);
       const formatLine = (name: string, qty: number) =>
@@ -687,7 +688,8 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                   {filteredList.map((item) => {
                     const isEditingThis = editingStockId === item.id;
                     const isDeletingThis = deletingStockId === item.id;
-                    const isLowStock = item.quantity <= 5;
+                    const isLowStock = isModule ? item.quantity === 0 : item.quantity <= 25;
+
 
                     return (
                       <div
@@ -1178,8 +1180,8 @@ export default function MenuStock({ userRole, theme }: MenuStockProps) {
                             </td>
                             <td className="py-2.5 px-3.5 text-right">
                               <span
-                                className={`font-black px-2.5 py-0.5 rounded-lg ${
-                                  displayFinalStock <= 5
+                                  className={`font-black px-2.5 py-0.5 rounded-lg ${
+                                  (comp.category === "module" ? displayFinalStock === 0 : displayFinalStock <= 25)
                                     ? "bg-rose-500/15 text-rose-500"
                                     : "bg-emerald-500/15 text-emerald-500"
                                 }`}
