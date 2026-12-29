@@ -3,7 +3,8 @@
 import { useState } from "react";
 import {
   Calculator, Plus, Trash2, CheckCircle2, AlertTriangle,
-  Layers, Cpu, RefreshCw, Scale, RotateCcw
+  Layers, Cpu, RefreshCw, Scale, RotateCcw, Image as ImageIcon,
+  ZoomIn, ZoomOut, X
 } from "lucide-react";
 
 interface JobBomItem {
@@ -40,6 +41,37 @@ interface CalculatedComponent {
   diff?: number; // positif/0 = cukup (hijau), negatif = kurang (merah)
 }
 
+interface PreviewImageItem {
+  src: string;
+  label: string;
+}
+
+const JOB_PREVIEW_IMAGES: Record<string, PreviewImageItem[]> = {
+  rework_ae: [
+    { src: "/images/estimasi/Rework_AE-Top.jpeg", label: "Top" },
+    { src: "/images/estimasi/Rework_AE-Bot.jpeg", label: "Bottom" },
+  ],
+  rework_ba: [
+    { src: "/images/estimasi/Rework_BA.jpeg", label: "Preview" },
+  ],
+  replace_connector: [
+    { src: "/images/estimasi/Replace_Connector.png", label: "Preview" },
+  ],
+  assy_uart: [
+    { src: "/images/estimasi/UART_Top.jpeg", label: "Top" },
+    { src: "/images/estimasi/UART_Bot.jpeg", label: "Bottom" },
+  ],
+  assy_tes_box: [
+    { src: "/images/estimasi/Control_Box.jpeg", label: "Preview" },
+  ],
+};
+
+function getJobPreviewImages(jobName: string): PreviewImageItem[] {
+  if (!jobName) return [];
+  const normalized = jobName.trim().toLowerCase();
+  return JOB_PREVIEW_IMAGES[normalized] || [];
+}
+
 interface MenuEstimasiProps {
   jobList: string[];
   jobBom: JobBomMap;
@@ -57,6 +89,10 @@ export default function MenuEstimasi({ jobList, jobBom, theme }: MenuEstimasiPro
   const [hasCompared, setHasCompared] = useState(false);
   const [loadingCompare, setLoadingCompare] = useState(false);
   const [unconfiguredJobs, setUnconfiguredJobs] = useState<string[]>([]);
+
+  // State modal zoom preview gambar
+  const [zoomImage, setZoomImage] = useState<{ src: string; title: string } | null>(null);
+  const [zoomScale, setZoomScale] = useState(1);
 
   const isSoft = theme === "soft";
   const cardBg = isSoft
@@ -94,6 +130,11 @@ export default function MenuEstimasi({ jobList, jobBom, theme }: MenuEstimasiPro
     setResults(null);
     setHasCompared(false);
     setUnconfiguredJobs([]);
+  };
+
+  const handleOpenZoom = (src: string, title: string) => {
+    setZoomScale(1);
+    setZoomImage({ src, title });
   };
 
   const handleCalculate = () => {
@@ -213,70 +254,136 @@ export default function MenuEstimasi({ jobList, jobBom, theme }: MenuEstimasiPro
         </div>
 
         {/* Baris Input Job */}
-        <div className="space-y-3">
-          {rows.map((row, idx) => (
-            <div
-              key={row.id}
-              className={`grid grid-cols-1 sm:grid-cols-12 gap-3 p-4 rounded-2xl border items-center ${subBg}`}
-            >
-              <div className="sm:col-span-1 text-xs font-black text-indigo-500">
-                #{idx + 1}
-              </div>
+        <div className="space-y-4">
+          {rows.map((row, idx) => {
+            const previewImages = getJobPreviewImages(row.jobName);
+            const isDouble = previewImages.length >= 2;
 
-              <div className="sm:col-span-7">
-                <label className={`block text-[11px] font-bold mb-1 ${mutedText}`}>
-                  Pilih Job Description
-                </label>
-                <select
-                  value={row.jobName}
-                  onChange={(e) => handleRowChange(row.id, "jobName", e.target.value)}
-                  className={`w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold border focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                    isSoft
-                      ? "bg-[#222834] border-slate-600 text-slate-100"
-                      : "bg-white border-slate-300 text-slate-800"
-                  }`}
-                >
-                  <option value="">-- Pilih Jenis Job --</option>
-                  {jobList.map((job) => (
-                    <option key={job} value={job}>
-                      {job} ({(jobBom[job] || []).length} item komponen)
-                    </option>
-                  ))}
-                </select>
-              </div>
+            return (
+              <div
+                key={row.id}
+                className={`p-4 rounded-2xl border space-y-4 ${subBg}`}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                  <div className="sm:col-span-1 text-xs font-black text-indigo-500">
+                    #{idx + 1}
+                  </div>
 
-              <div className="sm:col-span-3">
-                <label className={`block text-[11px] font-bold mb-1 ${mutedText}`}>
-                  Jumlah Order (Pcs/Job)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={row.qty}
-                  onChange={(e) => handleRowChange(row.id, "qty", e.target.value)}
-                  placeholder="Jumlah"
-                  className={`w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-extrabold border text-center focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                    isSoft
-                      ? "bg-[#222834] border-slate-600 text-slate-100"
-                      : "bg-white border-slate-300 text-slate-800"
-                  }`}
-                />
-              </div>
+                  <div className="sm:col-span-7">
+                    <label className={`block text-[11px] font-bold mb-1 ${mutedText}`}>
+                      Pilih Job Description
+                    </label>
+                    <select
+                      value={row.jobName}
+                      onChange={(e) => handleRowChange(row.id, "jobName", e.target.value)}
+                      className={`w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold border focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                        isSoft
+                          ? "bg-[#222834] border-slate-600 text-slate-100"
+                          : "bg-white border-slate-300 text-slate-800"
+                      }`}
+                    >
+                      <option value="">-- Pilih Jenis Job --</option>
+                      {jobList.map((job) => (
+                        <option key={job} value={job}>
+                          {job} ({(jobBom[job] || []).length} item komponen)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              <div className="sm:col-span-1 flex justify-end pt-4 sm:pt-5">
-                {rows.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveRow(row.id)}
-                    className="p-2 text-slate-400 hover:text-rose-500 rounded-xl transition"
-                    title="Hapus baris"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  <div className="sm:col-span-3">
+                    <label className={`block text-[11px] font-bold mb-1 ${mutedText}`}>
+                      Jumlah Order (Pcs/Job)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={row.qty}
+                      onChange={(e) => handleRowChange(row.id, "qty", e.target.value)}
+                      placeholder="Jumlah"
+                      className={`w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-extrabold border text-center focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                        isSoft
+                          ? "bg-[#222834] border-slate-600 text-slate-100"
+                          : "bg-white border-slate-300 text-slate-800"
+                      }`}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-1 flex justify-end pt-2 sm:pt-5">
+                    {rows.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRow(row.id)}
+                        className="p-2 text-slate-400 hover:text-rose-500 rounded-xl transition"
+                        title="Hapus baris"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Preview Gambar Visual Ilustrasi (Dynamic 1 atau 2 Gambar) */}
+                {previewImages.length > 0 && (
+                  <div className={`pt-3 border-t ${isSoft ? "border-slate-700/70" : "border-slate-200"}`}>
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className={`text-[11px] font-bold flex items-center gap-1.5 ${mutedText}`}>
+                        <ImageIcon size={13} className="text-indigo-500" />
+                        <span>Visual Ilustrasi: <strong className={textColor}>{row.jobName}</strong></span>
+                      </span>
+                      <span className={`text-[10px] ${mutedText}`}>
+                        Klik gambar untuk memperbesar
+                      </span>
+                    </div>
+
+                    <div
+                      className={`grid gap-3 ${
+                        isDouble
+                          ? "grid-cols-1 sm:grid-cols-2"
+                          : "grid-cols-1 max-w-md mx-auto"
+                      }`}
+                    >
+                      {previewImages.map((img, iIdx) => (
+                        <button
+                          key={iIdx}
+                          type="button"
+                          onClick={() =>
+                            handleOpenZoom(
+                              img.src,
+                              `${row.jobName}${isDouble ? ` — ${img.label}` : ""}`
+                            )
+                          }
+                          className={`group relative rounded-2xl border overflow-hidden text-left transition hover:ring-2 hover:ring-indigo-500 ${
+                            isSoft
+                              ? "bg-[#222834] border-slate-700"
+                              : "bg-white border-slate-200 shadow-2xs"
+                          }`}
+                        >
+                          <div className={`w-full h-56 sm:h-64 flex items-center justify-center p-2 ${isSoft ? "bg-[#161b26]" : "bg-slate-100/80"}`}>
+                            <img
+                              src={img.src}
+                              alt={`${row.jobName} ${img.label}`}
+                              className="max-w-full max-h-full object-contain rounded-lg transition-transform duration-200 group-hover:scale-[1.02]"
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between px-3 py-2 text-[11px] font-bold">
+                            <span className={textColor}>
+                              {isDouble ? img.label : row.jobName}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-indigo-500">
+                              <ZoomIn size={13} />
+                              <span>Zoom</span>
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Tombol Aksi: Tambah Baris & Calculate */}
@@ -477,6 +584,73 @@ export default function MenuEstimasi({ jobList, jobBom, theme }: MenuEstimasiPro
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* MODAL ZOOM PREVIEW GAMBAR */}
+      {zoomImage && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex flex-col p-4"
+          onClick={() => setZoomImage(null)}
+        >
+          <div
+            className="flex items-center justify-between gap-3 bg-slate-900/90 border border-slate-700 text-white px-4 py-3 rounded-2xl max-w-5xl w-full mx-auto shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="font-extrabold text-xs sm:text-sm truncate">
+              {zoomImage.title}
+            </span>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setZoomScale((s) => Math.max(0.5, Number((s - 0.25).toFixed(2))))}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+                title="Perkecil"
+              >
+                <ZoomOut size={16} />
+              </button>
+              <span className="text-xs font-bold w-12 text-center">
+                {Math.round(zoomScale * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomScale((s) => Math.min(4, Number((s + 0.25).toFixed(2))))}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+                title="Perbesar"
+              >
+                <ZoomIn size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomScale(1)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 transition"
+                title="Reset Zoom"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomImage(null)}
+                className="p-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white transition ml-1"
+                title="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex-1 overflow-auto flex items-center justify-center p-4 mt-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={zoomImage.src}
+              alt={zoomImage.title}
+              style={{ transform: `scale(${zoomScale})`, transformOrigin: "center center" }}
+              className="max-w-full max-h-full object-contain rounded-xl transition-transform duration-150 shadow-2xl"
+            />
+          </div>
         </div>
       )}
     </div>
