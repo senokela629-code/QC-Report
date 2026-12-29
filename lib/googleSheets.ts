@@ -1623,3 +1623,229 @@ export async function getUsersList(): Promise<SheetUser[]> {
     return [];
   }
 }
+
+// ============================================================================
+// FITUR PEMBAYARAN (KHUSUS SUPER ADMIN)
+// ============================================================================
+
+const PAYMENTS_TAB = "Payments";
+
+export interface PaymentRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: "MASUK" | "DISTRIBUSI";
+  title: string; // Sumber uang masuk atau Nama Staff tujuan distribusi
+  amount: number;
+  note: string;
+  proofPhoto: string; // URL R2
+  createdAt: string;
+  createdBy: string;
+}
+
+async function ensurePaymentsSheetExists(sheets: any) {
+  if (!SPREADSHEET_ID) return;
+  try {
+    const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+    const existingTitles = (meta.data.sheets || []).map((s: any) => s.properties?.title);
+
+    if (!existingTitles.includes(PAYMENTS_TAB)) {
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: SPREADSHEET_ID,
+        requestBody: {
+          requests: [{ addSheet: { properties: { title: PAYMENTS_TAB } } }],
+        },
+      });
+
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${PAYMENTS_TAB}!A1:I1`,
+        valueInputOption: "USER_ENTERED",
+        requestBody: {
+          values: [[
+            "ID",
+            "Tanggal",
+            "Tipe",
+            "Keterangan / Staff",
+            "Nominal",
+            "Catatan",
+            "Bukti Foto (URL)",
+            "CreatedAt",
+            "CreatedBy",
+          ]],
+        },
+      });
+    }
+  } catch (err) {
+    console.error("Error ensurePaymentsSheetExists:", err);
+  }
+}
+
+export async function getPayments(): Promise<PaymentRecord[]> {
+  if (!SPREADSHEET_ID) return [];
+  const sheets = await getSheetsClient();
+  await ensurePaymentsSheetExists(sheets);
+
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${PAYMENTS_TAB}!A:I`,
+    });
+    const rows = res.data.values || [];
+    const records: PaymentRecord[] = [];
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r[0]) continue;
+      records.push({
+        id: r[0],
+        date: r[1] || "",
+        type: r[2] === "DISTRIBUSI" ? "DISTRIBUSI" : "MASUK",
+        title: r[3] || "",
+        amount: parseInt(r[4]) || 0,
+        note: r[5] || "",
+        proofPhoto: r[6] || "",
+        createdAt: r[7] || "",
+        createdBy: r[8] || "super_admin",
+      });
+    }
+
+    // Urutkan kronologis dari terlama ke terbaru berdasarkan tanggal lalu createdAt
+    return records.sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return a.createdAt.localeCompare(b.createdAt);
+    });
+  } catch (error) {
+    console.error("Error getPayments:", error);
+    return [];
+  }
+}
+
+export async function savePayment(payload: {
+  id?: string;
+  date: string;
+  type: "MASUK" | "DISTRIBUSI";
+  title: string;
+  amount: number;
+  note?: string;
+  proofPhoto?: string;
+  createdBy: string;
+}) {
+  if (!SPREADSHEET_ID) throw new Error("GOOGLE_SHEET_ID missing");
+  const sheets = await getSheetsClient();
+  await ensurePaymentsSheetExists(sheets);
+
+  const paymentId = payload.id || `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  let finalPhotoUrl = payload.proofPhoto || "";
+
+  // Upload ke Cloudflare R2 jika berupa base64 data URL
+  if (finalPhotoUrl && finalPhotoUrl.startsWith("data:")) {
+    const fileName = `payment_${paymentId}_${Date.now()}.jpg`;
+    try {
+      const uploaded = await uploadBase64ToR2(finalPhotoUrl, fileName);
+      if (uploaded) finalPhotoUrl = uploaded;
+    } catch (e) {
+      console.warn("Gagal upload bukti pembayaran ke R2:", e);
+    }
+  }
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${PAYMENTS_TAB}!A:I`,
+  });
+  const rows = res.data.values || [];
+
+  let rowIndex = -1;
+  let existingCreatedAt = new Date().toISOString();
+
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i][0] === paymentId) {
+      rowIndex = i + 1;
+      existingCreatedAt = rows[i][7] || existingCreatedAt;
+      break;
+    }
+  }
+
+  const rowValues = [
+    paymentId,
+    payload.date,
+    payload.type,
+    payload.title.trim(),
+    Math.max(0, Math.round(payload.amount)).toString(),
+    (payload.note || "").replace(/\r?\n/g, " ").trim(),
+    finalPhotoUrl,
+    existingCreatedAt,
+    payload.createdBy,
+  ];
+
+  if (rowIndex > 0) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${PAYMENTS_TAB}!A${rowIndex}:I${rowIndex}`,
+      valueInputOption: "USER_ENTERED",
+      requestBody: { values: [rowValues] },
+    });
+  } else {
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${PAYMENTS_TAB}!A:I`,
+      valueInputOption: "USER_ENTERED",
+      requestBody: { values: [rowValues] },
+    });
+  }
+
+  return {
+    id: paymentId,
+    proofPhoto: finalPhotoUrl,
+  };
+}
+
+export async function deletePayment(id: string) {
+  if (!SPREADSHEET_ID) throw new Error("GOOGLE_SHEET_ID missing");
+  const sheets = await getSheetsClient();
+  await ensurePaymentsSheetExists(sheets);
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${PAYMENTS_TAB}!A:I`,
+  });
+  const rows = res.data.values || [];
+
+  let targetRowIndexZeroBased = -1;
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i][0] === id) {
+      targetRowIndexZeroBased = i;
+      break;
+    }
+  }
+
+  if (targetRowIndexZeroBased === -1) {
+    throw new Error("Data pembayaran tidak ditemukan.");
+  }
+
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+  const paymentsSheet = (meta.data.sheets || []).find(
+    (s) => s.properties?.title === PAYMENTS_TAB
+  );
+  const sheetId = paymentsSheet?.properties?.sheetId;
+  if (sheetId === undefined) {
+    throw new Error("Sheet Payments tidak ditemukan.");
+  }
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: {
+      requests: [
+        {
+          deleteDimension: {
+            range: {
+              sheetId,
+              dimension: "ROWS",
+              startIndex: targetRowIndexZeroBased,
+              endIndex: targetRowIndexZeroBased + 1,
+            },
+          },
+        },
+      ],
+    },
+  });
+}
