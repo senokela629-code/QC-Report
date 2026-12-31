@@ -4,7 +4,8 @@ import { useSession, signIn, signOut } from "next-auth/react";
 import { useState, useEffect } from "react";
 import {
   ShieldCheck, LogOut, UserCheck, Plus, Trash2,
-  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench, Calculator, DollarSign, Wallet
+  Package, Settings, X, Moon, Sun, Layers, Cpu, Wrench, Calculator, DollarSign, Wallet,
+  HelpCircle, Info
 } from "lucide-react";
 import MenuProject, { Project } from "./menu_project";
 import MenuStock from "./menu_stock";
@@ -55,8 +56,9 @@ export default function Home() {
   const [jobBom, setJobBom] = useState<JobBomMap>({});
   const [availableStocks, setAvailableStocks] = useState<StockOption[]>([]);
 
-  // Modal Create Project (dipicu dari tombol Hero Banner)
+  // Modal Create Project & Modal Keterangan (?)
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
+  const [isLegendOpen, setIsLegendOpen] = useState(false);
 
   // Modal Setting Job, Alasan NG & Kuota Komponen per Job
   const [isSettingOpen, setIsSettingOpen] = useState(false);
@@ -70,10 +72,14 @@ export default function Home() {
   const [bomQtyInput, setBomQtyInput] = useState<string>("1");
 
   const isSoft = theme === "soft";
-  const cardBg = isSoft ? "bg-[#222834] border-slate-700 text-slate-100" : "bg-white border-slate-200 text-slate-900";
-  const subBg = isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200";
-  const textColor = isSoft ? "text-slate-100" : "text-slate-900";
-  const mutedText = isSoft ? "text-slate-400" : "text-slate-500";
+  const cardBg = isSoft
+    ? "bg-[#222834] border-slate-700 text-slate-100"
+    : "bg-[#f4f0e8] border-[#232323]/25 text-[#000e13]";
+  const subBg = isSoft
+    ? "bg-[#1a1f2c] border-slate-700"
+    : "bg-[#e6dece]/60 border-[#232323]/20";
+  const textColor = isSoft ? "text-slate-100" : "text-[#000e13]";
+  const mutedText = isSoft ? "text-slate-400" : "text-[#666666]";
 
   useEffect(() => {
     fetchProjects();
@@ -238,87 +244,153 @@ export default function Home() {
     await saveAllSettings(jobList, ngReasonList, updatedBom);
   };
 
+  const navItems: {
+    id: "projects" | "stock" | "estimasi" | "kalkulasi" | "pembayaran";
+    label: string;
+    desktopLabel: string;
+    icon: any;
+  }[] = [
+    { id: "projects", label: "Project", desktopLabel: `Project (${projects.length})`, icon: Package },
+    { id: "stock", label: "Stock", desktopLabel: "Stock", icon: Layers },
+    { id: "estimasi", label: "Estimate", desktopLabel: "Estimate", icon: Calculator },
+    ...(userRole === "super_admin"
+      ? [
+          { id: "kalkulasi" as const, label: "Calculate", desktopLabel: "Calculate", icon: DollarSign },
+          { id: "pembayaran" as const, label: "Payment", desktopLabel: "Payment", icon: Wallet },
+        ]
+      : []),
+  ];
+
+  const handleSwitchTab = (tabId: typeof activeTab) => {
+    setActiveTab(tabId);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   return (
-    <main className={`min-h-screen flex flex-col transition-colors duration-200 ${isSoft ? "bg-[#181c24] text-slate-100" : "bg-slate-50 text-slate-900"}`}>
-      {/* HEADER */}
-      <header className={`sticky top-0 z-40 transition-colors duration-200 ${
+    <main
+      className={`flex flex-col transition-colors duration-300 ${
+        activeTab === "projects"
+          ? "h-dvh overflow-hidden sm:h-auto sm:min-h-screen sm:overflow-visible"
+          : "min-h-screen"
+      } ${
         isSoft
-          ? "bg-[#222834] border-b border-slate-700 text-slate-100"
-          : "bg-white border-b border-slate-200 text-slate-900 shadow-xs"
-      }`}>
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="bg-indigo-600 text-white p-2 rounded-xl flex items-center justify-center shadow-sm">
-              <ShieldCheck size={22} className="stroke-[2.5]" />
+          ? "bg-[#181c24] text-slate-100"
+          : "bg-[#e6dece] text-[#000e13]"
+      }`}
+    >
+
+      {/* HEADER */}
+      <header
+        className={`sticky top-0 z-40 transition-colors duration-200 backdrop-blur-md ${
+          isSoft
+            ? "bg-[#222834]/90 border-b border-slate-700/80 text-slate-100"
+            : "bg-[#e6dece]/90 border-b border-[#232323]/15 text-[#000e13]"
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div
+              className={`p-2 rounded-full flex items-center justify-center shadow-sm border shrink-0 ${
+                isSoft
+                  ? "bg-indigo-600 text-white border-indigo-500"
+                  : "bg-[#000e13] text-[#ffdead] border-[#ffdead]"
+              }`}
+            >
+              <ShieldCheck size={20} className="stroke-[2.5]" />
             </div>
-            <div>
-              <span className={`font-extrabold text-lg tracking-tight ${textColor}`}>
+            <div className="truncate">
+              <span className={`font-extrabold text-base sm:text-lg tracking-tight ${textColor}`}>
                 GR-QC Report
               </span>
-              <span className={`hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded font-medium ${
-                isSoft ? "bg-indigo-950 text-indigo-300 border border-indigo-800" : "bg-indigo-50 text-indigo-600"
-              }`}>
-                QC Documentation
+              <span
+                className={`hidden sm:inline-block ml-2 text-[11px] px-2.5 py-0.5 rounded-full font-bold ${
+                  isSoft
+                    ? "bg-indigo-950 text-indigo-300 border border-indigo-800"
+                    : "bg-[#ffdead] text-[#000e13] border border-[#232323]/25"
+                }`}
+              >
+                QC Hub
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {/* Tombol Keterangan Status, Alasan QC & Model Type (?) */}
+            <button
+              type="button"
+              onClick={() => setIsLegendOpen(true)}
+              className={`p-2 rounded-full border transition flex items-center justify-center shadow-2xs active:scale-95 ${
+                isSoft
+                  ? "bg-[#2a3245] border-slate-600 text-indigo-300 hover:bg-[#323b52]"
+                  : "bg-[#f4f0e8] border-[#232323]/25 text-[#232323] hover:bg-white"
+              }`}
+              title="Keterangan Status, Alasan QC & Model Type"
+              aria-label="Keterangan Status, Alasan QC & Model Type"
+            >
+              <HelpCircle size={17} />
+            </button>
+
             <button
               type="button"
               onClick={() => setTheme(theme === "light" ? "soft" : "light")}
-              className={`p-2 rounded-xl border transition flex items-center justify-center gap-1.5 text-xs font-bold shadow-2xs ${
+              className={`p-2 rounded-full border transition flex items-center justify-center gap-1.5 text-xs font-bold shadow-2xs active:scale-95 ${
                 isSoft
                   ? "bg-[#2a3245] border-slate-600 text-amber-400 hover:bg-[#323b52]"
-                  : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                  : "bg-[#f4f0e8] border-[#232323]/25 text-[#232323] hover:bg-white"
               }`}
               title="Ubah Tema Tampilan"
             >
               {isSoft ? <Moon size={16} /> : <Sun size={16} />}
-              <span className="hidden sm:inline">{isSoft ? "Soft Mode" : "Light Mode"}</span>
+              <span className="hidden sm:inline">{isSoft ? "Dark Mode" : "Linen Mode"}</span>
             </button>
 
             {(userRole === "admin" || userRole === "super_admin") && (
               <button
                 onClick={handleOpenSettingsModal}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg border transition text-sm font-medium ${
+                className={`flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-full border transition text-xs font-bold active:scale-95 ${
                   isSoft
                     ? "bg-[#2a3245] border-slate-600 text-slate-200 hover:border-indigo-400 hover:text-indigo-300"
-                    : "bg-white border-slate-200 text-slate-600 hover:border-indigo-200 hover:text-indigo-600"
+                    : "bg-[#f4f0e8] border-[#232323]/25 text-[#232323] hover:bg-white"
                 }`}
                 title="Setting Job & Kuota Komponen"
               >
-                <Settings size={18} />
+                <Settings size={17} />
                 <span className="hidden md:inline">Setting Job</span>
               </button>
             )}
 
             {status === "loading" ? (
-              <div className="text-sm text-slate-400">Memuat...</div>
+              <div className="text-xs text-[#666666]">...</div>
             ) : !session ? (
               <button
                 onClick={() => signIn("google")}
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl font-semibold transition text-sm shadow-sm"
+                className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full font-bold transition text-xs sm:text-sm shadow-sm active:scale-95 ${
+                  isSoft
+                    ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+                    : "bg-[#000e13] hover:bg-[#232323] text-[#ffdead]"
+                }`}
               >
-                <UserCheck size={18} />
-                LOGIN
+                <UserCheck size={16} />
+                <span>Login</span>
               </button>
             ) : (
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <div className="text-right hidden sm:block">
-                  <div className={`text-sm font-bold ${isSoft ? "text-slate-200" : "text-slate-800"}`}>
+                  <div className={`text-xs font-bold ${textColor}`}>
                     {session.user?.name}
                   </div>
-                  <div className="text-xs text-indigo-400 font-semibold uppercase tracking-wider">
-                    Role: {userRole}
+                  <div className={`text-[10px] font-bold uppercase tracking-wider ${isSoft ? "text-indigo-400" : "text-[#666666]"}`}>
+                    {userRole}
                   </div>
                 </div>
                 <button
                   onClick={() => signOut()}
-                  className={`flex items-center gap-1 px-3 py-2 rounded-xl border transition text-sm font-medium ${
+                  className={`flex items-center gap-1 p-2 sm:px-3 sm:py-2 rounded-full border transition text-xs font-bold active:scale-95 ${
                     isSoft
                       ? "bg-[#2a3245] border-slate-600 text-slate-200 hover:border-red-400 hover:text-red-400"
-                      : "bg-white border-slate-200 text-slate-600 hover:border-red-200 hover:text-red-600"
+                      : "bg-[#f4f0e8] border-[#232323]/25 text-[#232323] hover:text-[#993c36]"
                   }`}
                   title="Keluar"
                 >
@@ -332,205 +404,310 @@ export default function Home() {
       </header>
 
       {/* MAIN CONTAINER */}
-      <div className="flex-1 max-w-7xl w-full mx-auto px-4 py-8">
-        {/* HERO BANNER */}
-        <div className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white rounded-2xl p-6 mb-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <h1 className="text-2xl md:text-3xl font-black mb-2 tracking-tight">
-              {activeTab === "projects"
-                ? "Dashboard QC Project"
-                : activeTab === "stock"
-                ? "Monitoring Stock Module & Komponen"
-                : activeTab === "estimasi"
-                ? "Estimasi Kebutuhan Komponen"
-                : "Kalkulasi Harga Project"}
-            </h1>
-            <p className="text-slate-300 text-sm max-w-2xl leading-relaxed">
-              {activeTab === "projects"
-                ? userRole === "observer"
-                  ? "Selamat datang! Anda dapat memantau kategori QC per tanggal beserta detail hasil pemeriksaan produk secara transparan."
-                  : "Halo Admin! Buat project baru, upload foto dokumentasi QC, dan kelola status pengiriman barang dengan mudah."
-                : activeTab === "stock"
-                ? userRole === "observer"
-                  ? "Pantau ketersediaan stok module dan komponen secara real-time beserta riwayat keluar-masuk barang."
-                  : "Kelola stok masuk module & komponen (satuan maupun batch) dengan pencatatan riwayat perubahan otomatis."
-                : activeTab === "estimasi"
-                ? "Simulasi kebutuhan komponen & module berdasarkan jenis job dan jumlah order, lalu bandingkan langsung dengan sisa stok terkini."
-                : "Hitung total biaya pekerjaan dari setiap project QC berdasarkan tingkatan harga Akum atau Pa Bimo."}
-            </p>
-          </div>
+      <div
+        className={`flex-1 max-w-7xl w-full mx-auto px-4 pt-4 sm:py-6 ${
+          activeTab === "projects" ? "pb-20 sm:pb-6" : "pb-32 sm:pb-6"
+        }`}
+      >
 
-          {activeTab === "projects" && (userRole === "admin" || userRole === "super_admin") && (
-            <button
-              onClick={() => setIsCreateProjectOpen(true)}
-              className="flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-6 py-3 rounded-xl transition shadow-lg shrink-0"
-            >
-              <Plus size={20} className="stroke-[3]" />
-              New Project
-            </button>
-          )}
-        </div>
-
-        {/* NAVIGATION BAR SWITCHER */}
-        <div className={`flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border mb-6 w-fit ${
-          isSoft ? "bg-[#222834] border-slate-700" : "bg-white border-slate-200 shadow-2xs"
-        }`}>
-          <button
-            type="button"
-            onClick={() => setActiveTab("projects")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === "projects"
-                ? "bg-indigo-600 text-white shadow-sm"
-                : isSoft
-                ? "text-slate-300 hover:bg-[#2a3245]"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Package size={16} />
-            <span>Project ({projects.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("stock")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === "stock"
-                ? "bg-indigo-600 text-white shadow-sm"
-                : isSoft
-                ? "text-slate-300 hover:bg-[#2a3245]"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Layers size={16} />
-            <span>Stock</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("estimasi")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === "estimasi"
-                ? "bg-indigo-600 text-white shadow-sm"
-                : isSoft
-                ? "text-slate-300 hover:bg-[#2a3245]"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Calculator size={16} />
-            <span>Estimate</span>
-          </button>
-
-          {userRole === "super_admin" && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("kalkulasi")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-                activeTab === "kalkulasi"
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : isSoft
-                  ? "text-slate-300 hover:bg-[#2a3245]"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              <DollarSign size={16} />
-              <span>Calculate</span>
-            </button>
-          )}
-
-          {userRole === "super_admin" && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("pembayaran")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
-                activeTab === "pembayaran"
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : isSoft
-                  ? "text-slate-300 hover:bg-[#2a3245]"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              <Wallet size={16} />
-              <span>Payment</span>
-            </button>
-          )}
+        {/* NAVIGATION BAR SWITCHER — DESKTOP / TABLET */}
+        <div
+          className={`hidden sm:flex flex-wrap items-center gap-1.5 p-1.5 rounded-full border mb-6 w-fit shadow-xs ${
+            isSoft
+              ? "bg-[#222834] border-slate-700"
+              : "bg-[#f4f0e8] border-[#232323]/25"
+          }`}
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSwitchTab(item.id)}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-bold transition-all duration-200 active:scale-95 ${
+                  isActive
+                    ? isSoft
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "bg-[#ffdead] text-[#000e13] border border-[#232323]/30 shadow-xs"
+                    : isSoft
+                    ? "text-slate-300 hover:bg-[#2a3245]"
+                    : "text-[#232323] hover:bg-[#e6dece]/70"
+                }`}
+              >
+                <Icon size={16} />
+                <span>{item.desktopLabel}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* RENDER MENU TERPISAH */}
-        {activeTab === "projects" ? (
-          <MenuProject
-            projects={projects}
-            loading={loadingProjects}
-            jobList={jobList}
-            ngReasonList={ngReasonList}
-            userRole={userRole}
-            userEmail={session?.user?.email || "admin"}
-            theme={theme}
-            onRefreshProjects={fetchProjects}
-            isCreateModalOpen={isCreateProjectOpen}
-            setIsCreateModalOpen={setIsCreateProjectOpen}
-          />
-        ) : activeTab === "stock" ? (
-          <MenuStock userRole={userRole} theme={theme} />
-        ) : activeTab === "estimasi" ? (
-          <MenuEstimasi jobList={jobList} jobBom={jobBom} theme={theme} />
-        ) : activeTab === "kalkulasi" && userRole === "super_admin" ? (
-          <MenuKalkulasi projects={projects} jobList={jobList} theme={theme} />
-        ) : activeTab === "pembayaran" && userRole === "super_admin" ? (
-          <MenuPembayaran
-            projects={projects}
-            userEmail={session?.user?.email || "super_admin"}
-            theme={theme}
-          />
-        ) : (
-
-
-          <MenuProject
-            projects={projects}
-            loading={loadingProjects}
-            jobList={jobList}
-            ngReasonList={ngReasonList}
-            userRole={userRole}
-            userEmail={session?.user?.email || "admin"}
-            theme={theme}
-            onRefreshProjects={fetchProjects}
-            isCreateModalOpen={isCreateProjectOpen}
-            setIsCreateModalOpen={setIsCreateProjectOpen}
-          />
-        )}
+        <div key={activeTab} className="animate-fadeIn">
+          {activeTab === "projects" ? (
+            <MenuProject
+              projects={projects}
+              loading={loadingProjects}
+              jobList={jobList}
+              ngReasonList={ngReasonList}
+              userRole={userRole}
+              userEmail={session?.user?.email || "admin"}
+              theme={theme}
+              onRefreshProjects={fetchProjects}
+              isCreateModalOpen={isCreateProjectOpen}
+              setIsCreateModalOpen={setIsCreateProjectOpen}
+            />
+          ) : activeTab === "stock" ? (
+            <MenuStock userRole={userRole} theme={theme} />
+          ) : activeTab === "estimasi" ? (
+            <MenuEstimasi jobList={jobList} jobBom={jobBom} theme={theme} />
+          ) : activeTab === "kalkulasi" && userRole === "super_admin" ? (
+            <MenuKalkulasi projects={projects} jobList={jobList} theme={theme} />
+          ) : activeTab === "pembayaran" && userRole === "super_admin" ? (
+            <MenuPembayaran
+              projects={projects}
+              userEmail={session?.user?.email || "super_admin"}
+              theme={theme}
+            />
+          ) : (
+            <MenuProject
+              projects={projects}
+              loading={loadingProjects}
+              jobList={jobList}
+              ngReasonList={ngReasonList}
+              userRole={userRole}
+              userEmail={session?.user?.email || "admin"}
+              theme={theme}
+              onRefreshProjects={fetchProjects}
+              isCreateModalOpen={isCreateProjectOpen}
+              setIsCreateModalOpen={setIsCreateProjectOpen}
+            />
+          )}
+        </div>
       </div>
 
-      {/* FOOTER */}
-      <footer className={`border-t py-4 text-center text-xs ${isSoft ? "bg-[#222834] border-slate-700 text-slate-400" : "bg-white border-slate-200 text-slate-500"}`}>
+      {/* FOOTER (Desktop) */}
+      <footer
+        className={`hidden sm:block border-t py-4 text-center text-xs ${
+          isSoft
+            ? "bg-[#222834] border-slate-700 text-slate-400"
+            : "bg-[#f4f0e8]/80 border-[#232323]/15 text-[#666666]"
+        }`}
+      >
         GR-QC Report &bull; Platform Dokumentasi Quality Control
       </footer>
 
-      {/* MODAL PENGATURAN SISTEM QC (JOB, ALASAN NG & KUOTA KOMPONEN PER JOB) */}
-      {isSettingOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className={`rounded-3xl max-w-2xl w-full flex flex-col shadow-2xl overflow-hidden my-auto max-h-[88vh] border ${cardBg}`}>
-            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
-              <h3 className="font-extrabold text-lg flex items-center gap-2">
-                <Settings size={20} className="text-indigo-400" />
-                Pengaturan Job & Kuota Stok
-              </h3>
+      {/* FLOATING ACTION BUTTON (+) UNTUK NEW PROJECT */}
+      {activeTab === "projects" && (userRole === "admin" || userRole === "super_admin") && (
+        <button
+          type="button"
+          onClick={() => setIsCreateProjectOpen(true)}
+          title="Buat Project Baru"
+          aria-label="Buat Project Baru"
+          className={`fixed right-4 bottom-24 sm:right-8 sm:bottom-8 z-40 w-14 h-14 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 hover:scale-105 active:scale-95 ${
+            isSoft
+              ? "bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-950/60"
+              : "bg-[#ffdead] hover:bg-[#f7cf95] text-[#000e13] border border-[#232323]/20 shadow-black/15"
+          }`}
+        >
+          <Plus size={26} className="stroke-[2.5]" />
+        </button>
+      )}
+
+      {/* FLOATING BOTTOM NAVIGATION PILL — KHUSUS MOBILE */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-40 px-3 pt-2 safe-bottom-nav pointer-events-none"
+      >
+        <div
+          className={`pointer-events-auto mx-auto max-w-md flex items-center justify-between gap-1 p-1.5 rounded-full border shadow-xl backdrop-blur-xl transition-all duration-300 ${
+            isSoft
+              ? "bg-[#1a1f2c]/92 border-slate-700/80 shadow-black/50"
+              : "bg-[#f4f0e8]/95 border-[#232323]/25 shadow-black/10"
+          }`}
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
               <button
-                onClick={() => setIsSettingOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+                key={item.id}
+                type="button"
+                onClick={() => handleSwitchTab(item.id)}
+                className={`flex items-center justify-center gap-1.5 rounded-full transition-all duration-300 ease-out active:scale-95 ${
+                  isActive
+                    ? isSoft
+                      ? "bg-indigo-600 text-white px-4 py-2.5 shadow-md"
+                      : "bg-[#ffdead] text-[#000e13] border border-[#232323]/30 px-4 py-2.5 shadow-xs"
+                    : isSoft
+                    ? "text-slate-400 hover:text-slate-100 p-2.5 flex-1"
+                    : "text-[#232323] hover:text-[#000e13] p-2.5 flex-1"
+                }`}
+                title={item.label}
+              >
+                <Icon size={18} className="shrink-0" />
+                {isActive && (
+                  <span className="text-xs font-extrabold whitespace-nowrap animate-fadeIn">
+                    {item.label}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* MODAL / BOTTOM SHEET KETERANGAN STATUS, ALASAN QC & MODEL TYPE (?) */}
+      {isLegendOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+          onClick={() => setIsLegendOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`animate-sheetUp sm:animate-fadeIn rounded-t-3xl sm:rounded-3xl max-w-xl w-full flex flex-col shadow-2xl overflow-hidden max-h-[85vh] border ${cardBg}`}
+          >
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className={`w-10 h-1.5 rounded-full ${isSoft ? "bg-slate-600" : "bg-[#232323]/25"}`} />
+            </div>
+
+            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-[#000e13] text-[#f4f0e8]"}`}>
+              <div className="flex items-center gap-2 font-extrabold text-sm sm:text-base">
+                <Info size={18} className={isSoft ? "text-indigo-400" : "text-[#ffdead]"} />
+                <span>Keterangan Status, Alasan QC & Model Type</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLegendOpen(false)}
+                className="text-slate-300 hover:text-white p-1 rounded-lg transition"
+                title="Tutup"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <div className={`px-6 pt-4 pb-3 border-b flex gap-2 shrink-0 ${isSoft ? "border-slate-700 bg-[#1a1f2c]/50" : "border-slate-200 bg-slate-50"}`}>
+            <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-xs">
+              {/* Status QC */}
+              <div className="space-y-2">
+                <div className={`font-extrabold uppercase tracking-wider text-[11px] ${mutedText}`}>
+                  Status QC
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-emerald-950/40 border-emerald-800" : "bg-[#e1e9dc] border-[#b9ccb0]"}`}>
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isSoft ? "bg-emerald-500" : "bg-[#3d6342]"}`}></span>
+                    <span className={`font-bold ${isSoft ? "text-emerald-300" : "text-[#3d6342]"}`}>GOOD:</span>
+                    <span className={isSoft ? "text-emerald-200" : "text-[#3d6342]"}>Produk normal / lulus QC</span>
+                  </div>
+                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-[#f3dcd8] border-[#dfbbb5]"}`}>
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isSoft ? "bg-rose-500" : "bg-[#993c36]"}`}></span>
+                    <span className={`font-bold ${isSoft ? "text-rose-300" : "text-[#993c36]"}`}>NOT GOOD:</span>
+                    <span className={isSoft ? "text-rose-200" : "text-[#993c36]"}>Produk memiliki kendala</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Alasan Kendala (NG) */}
+              <div className={`space-y-2 pt-3 border-t ${isSoft ? "border-slate-700/70" : "border-[#232323]/15"}`}>
+                <div className={`font-extrabold uppercase tracking-wider text-[11px] ${mutedText}`}>
+                  Alasan Kendala (NG)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className={`border p-3 rounded-2xl ${subBg}`}>
+                    <strong className={`block font-bold ${textColor}`}>SPEED MATI</strong>
+                    <span className={mutedText}>Angka speed tidak bertambah</span>
+                  </div>
+                  <div className={`border p-3 rounded-2xl ${subBg}`}>
+                    <strong className={`block font-bold ${textColor}`}>BLANK</strong>
+                    <span className={mutedText}>LCD tidak ada tampilan & lampu navigasi mati</span>
+                  </div>
+                  {ngReasonList
+                    .filter((r) => r !== "SPEED MATI" && r !== "BLANK")
+                    .map((reason) => (
+                      <div key={reason} className={`border p-3 rounded-2xl ${subBg}`}>
+                        <strong className={`block font-bold ${textColor}`}>{reason}</strong>
+                        <span className={mutedText}>Kendala terdeteksi pada item</span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+
+              {/* Model Type */}
+              <div className={`space-y-2 pt-3 border-t ${isSoft ? "border-slate-700/70" : "border-[#232323]/15"}`}>
+                <div className={`font-extrabold uppercase tracking-wider text-[11px] ${mutedText}`}>
+                  Model Type
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-indigo-950/50 border-indigo-800" : "bg-[#e6dece] border-[#232323]/20"}`}>
+                    <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${isSoft ? "bg-indigo-900 text-indigo-200" : "bg-[#000e13] text-[#ffdead]"}`}>
+                      Type AE
+                    </span>
+                    <span className={`font-semibold ${textColor}`}>| Vario 150 (REWORK_AE)</span>
+                  </div>
+                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-amber-950/50 border-amber-800" : "bg-[#ffdead]/60 border-[#232323]/20"}`}>
+                    <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${isSoft ? "bg-amber-900 text-amber-200" : "bg-[#232323] text-[#ffdead]"}`}>
+                      Type BA
+                    </span>
+                    <span className={`font-semibold ${textColor}`}>| Vario 160 (REWORK_BA)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className={`px-6 py-4 border-t flex items-center justify-end shrink-0 safe-bottom-nav ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-[#e6dece]/50 border-[#232323]/15"}`}>
+              <button
+                type="button"
+                onClick={() => setIsLegendOpen(false)}
+                className={`px-5 py-2 rounded-full text-xs font-bold transition ${
+                  isSoft ? "bg-indigo-600 hover:bg-indigo-700 text-white" : "bg-[#000e13] hover:bg-[#232323] text-[#ffdead]"
+                }`}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL / BOTTOM SHEET PENGATURAN SISTEM QC */}
+      {isSettingOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+          onClick={() => setIsSettingOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`animate-sheetUp sm:animate-fadeIn rounded-t-3xl sm:rounded-3xl max-w-2xl w-full flex flex-col shadow-2xl overflow-hidden max-h-[90vh] sm:max-h-[88vh] border ${cardBg}`}
+          >
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className={`w-10 h-1.5 rounded-full ${isSoft ? "bg-slate-600" : "bg-[#232323]/25"}`} />
+            </div>
+
+            <div className={`px-6 py-3.5 sm:py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-[#000e13] text-[#f4f0e8]"}`}>
+              <h3 className="font-extrabold text-base sm:text-lg flex items-center gap-2">
+                <Settings size={20} className={isSoft ? "text-indigo-400" : "text-[#ffdead]"} />
+                <span>Pengaturan Job & Kuota Stok</span>
+              </h3>
+              <button
+                onClick={() => setIsSettingOpen(false)}
+                className="text-slate-300 hover:text-white p-1 rounded-lg transition"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className={`px-4 sm:px-6 pt-3 pb-3 border-b flex gap-2 shrink-0 overflow-x-auto no-scrollbar ${isSoft ? "border-slate-700 bg-[#1a1f2c]/50" : "border-[#232323]/15 bg-[#e6dece]/50"}`}>
               <button
                 type="button"
                 onClick={() => setSettingSubTab("bom")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
                   settingSubTab === "bom"
-                    ? "bg-indigo-600 text-white shadow-xs"
+                    ? isSoft
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "bg-[#ffdead] text-[#000e13] border border-[#232323]/30 shadow-xs"
                     : isSoft
                     ? "bg-[#222834] text-slate-300 border border-slate-700"
-                    : "bg-white text-slate-600 border border-slate-200"
+                    : "bg-[#f4f0e8] text-[#232323] border border-[#232323]/20"
                 }`}
               >
                 <Cpu size={14} /> Kuota Komponen / Job (Auto)
@@ -538,23 +715,25 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setSettingSubTab("lists")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
                   settingSubTab === "lists"
-                    ? "bg-indigo-600 text-white shadow-xs"
+                    ? isSoft
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "bg-[#ffdead] text-[#000e13] border border-[#232323]/30 shadow-xs"
                     : isSoft
                     ? "bg-[#222834] text-slate-300 border border-slate-700"
-                    : "bg-white text-slate-600 border border-slate-200"
+                    : "bg-[#f4f0e8] text-[#232323] border border-[#232323]/20"
                 }`}
               >
                 <Wrench size={14} /> Daftar Job & Alasan NG
               </button>
             </div>
 
-            <div className="p-6 space-y-6 overflow-y-auto flex-1">
+            <div className="p-5 sm:p-6 space-y-6 overflow-y-auto flex-1">
               {settingSubTab === "bom" ? (
                 <div className="space-y-5">
                   <div className={`p-3.5 rounded-2xl border text-xs leading-relaxed ${
-                    isSoft ? "bg-indigo-950/30 border-indigo-800/70 text-indigo-200" : "bg-indigo-50 border-indigo-200 text-indigo-900"
+                    isSoft ? "bg-indigo-950/30 border-indigo-800/70 text-indigo-200" : "bg-[#ffdead]/35 border-[#232323]/20 text-[#000e13]"
                   }`}>
                     Atur komponen atau module apa saja yang otomatis terpakai setiap kali suatu <strong>Job</strong> dikerjakan pada card QC. Saat tombol <strong>Save Project</strong> diklik, stok akan otomatis berkurang sesuai total job.
                   </div>
@@ -566,8 +745,10 @@ export default function Home() {
                     <select
                       value={selectedBomJob}
                       onChange={(e) => setSelectedBomJob(e.target.value)}
-                      className={`w-full border rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                        isSoft ? "bg-[#1a1f2c] border-slate-600 text-slate-100" : "bg-white border-slate-300 text-slate-800"
+                      className={`w-full border rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold focus:outline-none focus:ring-2 ${
+                        isSoft
+                          ? "bg-[#1a1f2c] border-slate-600 text-slate-100 focus:ring-indigo-500"
+                          : "bg-white border-[#232323]/25 text-[#000e13] focus:ring-[#232323]"
                       }`}
                     >
                       {jobList.map((j) => (
@@ -580,15 +761,17 @@ export default function Home() {
 
                   <div className={`p-4 rounded-2xl border space-y-3 ${subBg}`}>
                     <label className={`block text-xs font-bold ${textColor}`}>
-                      2. Tambah Komponen / Module untuk <span className="text-indigo-400">{selectedBomJob}</span>:
+                      2. Tambah Komponen / Module untuk <span className={isSoft ? "text-indigo-400" : "text-[#000e13] underline"}>{selectedBomJob}</span>:
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                       <div className="sm:col-span-7">
                         <select
                           value={selectedBomStockId}
                           onChange={(e) => setSelectedBomStockId(e.target.value)}
-                          className={`w-full border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                            isSoft ? "bg-[#222834] border-slate-600 text-slate-100" : "bg-white border-slate-300 text-slate-800"
+                          className={`w-full border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-2 ${
+                            isSoft
+                              ? "bg-[#222834] border-slate-600 text-slate-100 focus:ring-indigo-500"
+                              : "bg-white border-[#232323]/25 text-[#000e13] focus:ring-[#232323]"
                           }`}
                         >
                           <option value="">-- Pilih Komponen / Module --</option>
@@ -608,8 +791,10 @@ export default function Home() {
                           onChange={(e) => setBomQtyInput(e.target.value)}
                           placeholder="Qty"
                           title="Jumlah pemakaian per 1 job"
-                          className={`w-full border rounded-xl px-3 py-2 text-xs font-bold text-center focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                            isSoft ? "bg-[#222834] border-slate-600 text-slate-100" : "bg-white border-slate-300 text-slate-800"
+                          className={`w-full border rounded-xl px-3 py-2 text-xs font-bold text-center focus:outline-none focus:ring-2 ${
+                            isSoft
+                              ? "bg-[#222834] border-slate-600 text-slate-100 focus:ring-indigo-500"
+                              : "bg-white border-[#232323]/25 text-[#000e13] focus:ring-[#232323]"
                           }`}
                         />
                       </div>
@@ -618,7 +803,11 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={handleAddBomItem}
-                          className="w-full h-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold px-3 py-2 rounded-xl text-xs transition flex items-center justify-center gap-1"
+                          className={`w-full h-full font-extrabold px-3 py-2 rounded-xl text-xs transition flex items-center justify-center gap-1 ${
+                            isSoft
+                              ? "bg-emerald-500 hover:bg-emerald-600 text-slate-950"
+                              : "bg-[#ffdead] hover:bg-[#f7cf95] text-[#000e13] border border-[#232323]/30"
+                          }`}
                         >
                           <Plus size={14} /> Tambah
                         </button>
@@ -632,7 +821,7 @@ export default function Home() {
                     </div>
                     {(jobBom[selectedBomJob] || []).length === 0 ? (
                       <div className={`p-6 rounded-xl border border-dashed text-center text-xs ${
-                        isSoft ? "border-slate-700 text-slate-400" : "border-slate-300 text-slate-400"
+                        isSoft ? "border-slate-700 text-slate-400" : "border-[#232323]/25 text-[#666666]"
                       }`}>
                         Belum ada komponen yang diatur untuk job <strong>{selectedBomJob}</strong>.
                       </div>
@@ -645,14 +834,14 @@ export default function Home() {
                           >
                             <div className="flex items-center gap-2">
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                                   bomItem.category === "module"
                                     ? isSoft
                                       ? "bg-amber-950 text-amber-300 border border-amber-800"
-                                      : "bg-amber-50 text-amber-800 border border-amber-200"
+                                      : "bg-[#ffdead] text-[#000e13] border border-[#232323]/20"
                                     : isSoft
                                     ? "bg-indigo-950 text-indigo-300 border border-indigo-800"
-                                    : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                    : "bg-white text-[#232323] border border-[#232323]/20"
                                 }`}
                               >
                                 {bomItem.category}
@@ -661,13 +850,13 @@ export default function Home() {
                             </div>
 
                             <div className="flex items-center gap-3">
-                              <span className="font-extrabold text-emerald-500">
+                              <span className="font-extrabold text-[#3d6342]">
                                 = {bomItem.qtyPerJob} pcs / job
                               </span>
                               <button
                                 type="button"
                                 onClick={() => handleRemoveBomItem(selectedBomJob, bomItem.stockId)}
-                                className="text-slate-400 hover:text-rose-500 p-1 rounded transition"
+                                className="text-[#666666] hover:text-[#993c36] p-1 rounded transition"
                                 title="Hapus dari resep job"
                               >
                                 <Trash2 size={14} />
@@ -682,7 +871,7 @@ export default function Home() {
               ) : (
                 <div className="space-y-6">
                   <div className="space-y-3">
-                    <h4 className={`font-bold text-sm border-b pb-1 ${textColor} ${isSoft ? "border-slate-700" : "border-slate-200"}`}>
+                    <h4 className={`font-bold text-sm border-b pb-1 ${textColor} ${isSoft ? "border-slate-700" : "border-[#232323]/15"}`}>
                       Daftar List Job QC
                     </h4>
                     <div className="flex gap-2">
@@ -691,13 +880,17 @@ export default function Home() {
                         placeholder="Nama Job Baru (misal: ASSY_LCD)"
                         value={newJobInput}
                         onChange={(e) => setNewJobInput(e.target.value)}
-                        className={`flex-1 border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                          isSoft ? "bg-[#1a1f2c] border-slate-600 text-slate-100" : "bg-slate-50 border-slate-300 text-slate-800"
+                        className={`flex-1 border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 ${
+                          isSoft
+                            ? "bg-[#1a1f2c] border-slate-600 text-slate-100 focus:ring-indigo-500"
+                            : "bg-white border-[#232323]/25 text-[#000e13] focus:ring-[#232323]"
                         }`}
                       />
                       <button
                         onClick={handleAddJobSetting}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition"
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                          isSoft ? "bg-indigo-600 hover:bg-indigo-700 text-white" : "bg-[#000e13] hover:bg-[#232323] text-[#ffdead]"
+                        }`}
                       >
                         Tambah Job
                       </button>
@@ -706,13 +899,11 @@ export default function Home() {
                       {jobList.map((job) => (
                         <div
                           key={job}
-                          className={`flex items-center justify-between border px-3 py-1.5 rounded-xl text-xs font-medium ${
-                            isSoft ? "bg-[#1a1f2c] border-slate-700 text-slate-200" : "bg-slate-50 border-slate-200 text-slate-800"
-                          }`}
+                          className={`flex items-center justify-between border px-3 py-1.5 rounded-xl text-xs font-medium ${subBg}`}
                         >
                           <span>{job}</span>
                           {jobList.length > 1 && (
-                            <button onClick={() => handleDeleteJobSetting(job)} className="text-slate-400 hover:text-red-500 p-1 rounded transition">
+                            <button onClick={() => handleDeleteJobSetting(job)} className="text-[#666666] hover:text-[#993c36] p-1 rounded transition">
                               <Trash2 size={14} />
                             </button>
                           )}
@@ -722,7 +913,7 @@ export default function Home() {
                   </div>
 
                   <div className="space-y-3">
-                    <h4 className={`font-bold text-sm border-b pb-1 ${textColor} ${isSoft ? "border-slate-700" : "border-slate-200"}`}>
+                    <h4 className={`font-bold text-sm border-b pb-1 ${textColor} ${isSoft ? "border-slate-700" : "border-[#232323]/15"}`}>
                       Daftar Alasan Not Good
                     </h4>
                     <div className="flex gap-2">
@@ -731,13 +922,15 @@ export default function Home() {
                         placeholder="Alasan Baru (misal: LECET_BODY)"
                         value={newNgReasonInput}
                         onChange={(e) => setNewNgReasonInput(e.target.value)}
-                        className={`flex-1 border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 ${
-                          isSoft ? "bg-[#1a1f2c] border-slate-600 text-slate-100" : "bg-slate-50 border-slate-300 text-slate-800"
+                        className={`flex-1 border rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 ${
+                          isSoft
+                            ? "bg-[#1a1f2c] border-slate-600 text-slate-100 focus:ring-rose-500"
+                            : "bg-white border-[#232323]/25 text-[#000e13] focus:ring-[#993c36]"
                         }`}
                       />
                       <button
                         onClick={handleAddNgReasonSetting}
-                        className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition"
+                        className="bg-[#993c36] hover:bg-[#82322d] text-white px-4 py-2 rounded-xl text-xs font-bold transition"
                       >
                         Tambah Alasan
                       </button>
@@ -746,13 +939,11 @@ export default function Home() {
                       {ngReasonList.map((reason) => (
                         <div
                           key={reason}
-                          className={`flex items-center justify-between border px-3 py-1.5 rounded-xl text-xs font-medium ${
-                            isSoft ? "bg-[#1a1f2c] border-slate-700 text-slate-200" : "bg-slate-50 border-slate-200 text-slate-800"
-                          }`}
+                          className={`flex items-center justify-between border px-3 py-1.5 rounded-xl text-xs font-medium ${subBg}`}
                         >
                           <span>{reason}</span>
                           {ngReasonList.length > 1 && (
-                            <button onClick={() => handleDeleteNgReasonSetting(reason)} className="text-slate-400 hover:text-red-500 p-1 rounded transition">
+                            <button onClick={() => handleDeleteNgReasonSetting(reason)} className="text-[#666666] hover:text-[#993c36] p-1 rounded transition">
                               <Trash2 size={14} />
                             </button>
                           )}
@@ -764,10 +955,12 @@ export default function Home() {
               )}
             </div>
 
-            <div className={`px-6 py-4 border-t flex items-center justify-end shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+            <div className={`px-6 py-4 border-t flex items-center justify-end shrink-0 safe-bottom-nav ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-[#e6dece]/50 border-[#232323]/15"}`}>
               <button
                 onClick={() => setIsSettingOpen(false)}
-                className={`px-5 py-2 rounded-xl text-xs font-bold transition ${isSoft ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700" : "bg-slate-800 hover:bg-slate-900 text-white"}`}
+                className={`px-5 py-2.5 rounded-full text-xs font-bold transition ${
+                  isSoft ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700" : "bg-[#000e13] hover:bg-[#232323] text-[#ffdead]"
+                }`}
               >
                 Selesai
               </button>
