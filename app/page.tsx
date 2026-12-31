@@ -558,61 +558,100 @@ export default function Home() {
         </div>
       </nav>
 
-      {/* MODAL / BOTTOM SHEET KETERANGAN STATUS, ALASAN QC & MODEL TYPE (?) */}
+            {/* MODAL / BOTTOM SHEET KETERANGAN STATUS, ALASAN QC & MODEL TYPE (?) */}
       {isLegendOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
           onClick={() => setIsLegendOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`animate-sheetUp sm:animate-fadeIn rounded-t-3xl sm:rounded-3xl max-w-xl w-full flex flex-col shadow-2xl overflow-hidden max-h-[85vh] border ${cardBg}`}
+            className={`animate-fadeIn rounded-3xl max-w-xl w-full flex flex-col shadow-2xl overflow-hidden max-h-[85dvh] border ${cardBg}`}
           >
-            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
-              <div className={`w-10 h-1.5 rounded-full ${isSoft ? "bg-slate-600" : "bg-[#232323]/25"}`} />
-            </div>
-
-            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-[#000e13] text-[#f4f0e8]"}`}>
-              <div className="flex items-center gap-2 font-extrabold text-sm sm:text-base">
-                <Info size={18} className={isSoft ? "text-indigo-400" : "text-[#ffdead]"} />
-                <span>Keterangan Status, Alasan QC & Model Type</span>
+            {/* Header */}
+            <div
+              className={`px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 shrink-0 ${
+                isSoft
+                  ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100"
+                  : "bg-[#000e13] text-[#f4f0e8]"
+              }`}
+            >
+              <div className="flex items-center gap-2 font-extrabold text-xs sm:text-base leading-snug min-w-0">
+                <Info
+                  size={17}
+                  className={`shrink-0 ${isSoft ? "text-indigo-400" : "text-[#ffdead]"}`}
+                />
+                <span className="truncate">Keterangan Status, Alasan QC & Model Type</span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsLegendOpen(false)}
-                className="text-slate-300 hover:text-white p-1 rounded-lg transition"
+                className="text-slate-300 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition shrink-0"
                 title="Tutup"
               >
-                <X size={20} />
+                <X size={18} />
               </button>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-xs">
+            {/* Body */}
+            <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1 text-xs">
               {/* Status QC */}
               <div className="space-y-2">
-                <div className={`font-extrabold uppercase tracking-wider text-[11px] ${mutedText}`}>
+                <div className={`font-extrabold uppercase tracking-wider text-[10.5px] sm:text-[11px] ${mutedText}`}>
                   Status QC
                 </div>
-                <div className="flex flex-wrap gap-2.5">
-                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-emerald-950/40 border-emerald-800" : "bg-[#e1e9dc] border-[#b9ccb0]"}`}>
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isSoft ? "bg-emerald-500" : "bg-[#3d6342]"}`}></span>
-                    <span className={`font-bold ${isSoft ? "text-emerald-300" : "text-[#3d6342]"}`}>GOOD:</span>
-                    <span className={isSoft ? "text-emerald-200" : "text-[#3d6342]"}>Produk normal / lulus QC</span>
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
+                  <div
+                    className={`border px-3 py-2 sm:py-1.5 rounded-2xl sm:rounded-full flex items-center gap-2 ${
+                      isSoft
+                        ? "bg-emerald-950/40 border-emerald-800"
+                        : "bg-[#e1e9dc] border-[#b9ccb0]"
+                    }`}
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        isSoft ? "bg-emerald-500" : "bg-[#3d6342]"
+                      }`}
+                    ></span>
+                    <span className={`font-bold shrink-0 ${isSoft ? "text-emerald-300" : "text-[#3d6342]"}`}>
+                      GOOD:
+                    </span>
+                    <span className={isSoft ? "text-emerald-200" : "text-[#3d6342]"}>
+                      Produk normal / lulus QC
+                    </span>
                   </div>
-                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-[#f3dcd8] border-[#dfbbb5]"}`}>
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isSoft ? "bg-rose-500" : "bg-[#993c36]"}`}></span>
-                    <span className={`font-bold ${isSoft ? "text-rose-300" : "text-[#993c36]"}`}>NOT GOOD:</span>
-                    <span className={isSoft ? "text-rose-200" : "text-[#993c36]"}>Produk memiliki kendala</span>
+                  <div
+                    className={`border px-3 py-2 sm:py-1.5 rounded-2xl sm:rounded-full flex items-center gap-2 ${
+                      isSoft
+                        ? "bg-rose-950/40 border-rose-800"
+                        : "bg-[#f3dcd8] border-[#dfbbb5]"
+                    }`}
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        isSoft ? "bg-rose-500" : "bg-[#993c36]"
+                      }`}
+                    ></span>
+                    <span className={`font-bold shrink-0 ${isSoft ? "text-rose-300" : "text-[#993c36]"}`}>
+                      NOT GOOD:
+                    </span>
+                    <span className={isSoft ? "text-rose-200" : "text-[#993c36]"}>
+                      Produk memiliki kendala
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Alasan Kendala (NG) */}
-              <div className={`space-y-2 pt-3 border-t ${isSoft ? "border-slate-700/70" : "border-[#232323]/15"}`}>
-                <div className={`font-extrabold uppercase tracking-wider text-[11px] ${mutedText}`}>
+              <div
+                className={`space-y-2 pt-3 border-t ${
+                  isSoft ? "border-slate-700/70" : "border-[#232323]/15"
+                }`}
+              >
+                <div className={`font-extrabold uppercase tracking-wider text-[10.5px] sm:text-[11px] ${mutedText}`}>
                   Alasan Kendala (NG)
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div className={`border p-3 rounded-2xl ${subBg}`}>
                     <strong className={`block font-bold ${textColor}`}>SPEED MATI</strong>
                     <span className={mutedText}>Angka speed tidak bertambah</span>
@@ -633,33 +672,85 @@ export default function Home() {
               </div>
 
               {/* Model Type */}
-              <div className={`space-y-2 pt-3 border-t ${isSoft ? "border-slate-700/70" : "border-[#232323]/15"}`}>
-                <div className={`font-extrabold uppercase tracking-wider text-[11px] ${mutedText}`}>
+              <div
+                className={`space-y-2 pt-3 border-t ${
+                  isSoft ? "border-slate-700/70" : "border-[#232323]/15"
+                }`}
+              >
+                <div className={`font-extrabold uppercase tracking-wider text-[10.5px] sm:text-[11px] ${mutedText}`}>
                   Model Type
                 </div>
-                <div className="flex flex-wrap gap-2.5">
-                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-indigo-950/50 border-indigo-800" : "bg-[#e6dece] border-[#232323]/20"}`}>
-                    <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${isSoft ? "bg-indigo-900 text-indigo-200" : "bg-[#000e13] text-[#ffdead]"}`}>
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
+                  {/* Type AE — Ungu */}
+                  <div
+                    className={`border px-3 py-2 sm:py-1.5 rounded-2xl sm:rounded-full flex items-center gap-2 ${
+                      isSoft
+                        ? "bg-purple-950/45 border-purple-800/80"
+                        : "bg-purple-50 border-purple-300"
+                    }`}
+                  >
+                    <span
+                      className={`font-bold px-2.5 py-0.5 rounded-full text-[10px] shrink-0 ${
+                        isSoft
+                          ? "bg-purple-700 text-purple-100"
+                          : "bg-purple-600 text-white"
+                      }`}
+                    >
                       Type AE
                     </span>
-                    <span className={`font-semibold ${textColor}`}>| Vario 150 (REWORK_AE)</span>
+                    <span
+                      className={`font-semibold ${
+                        isSoft ? "text-purple-200" : "text-purple-900"
+                      }`}
+                    >
+                      | Vario 150 (REWORK_AE)
+                    </span>
                   </div>
-                  <div className={`border px-3 py-1.5 rounded-full flex items-center gap-2 ${isSoft ? "bg-amber-950/50 border-amber-800" : "bg-[#ffdead]/60 border-[#232323]/20"}`}>
-                    <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${isSoft ? "bg-amber-900 text-amber-200" : "bg-[#232323] text-[#ffdead]"}`}>
+
+                  {/* Type BA — Kuning Oren */}
+                  <div
+                    className={`border px-3 py-2 sm:py-1.5 rounded-2xl sm:rounded-full flex items-center gap-2 ${
+                      isSoft
+                        ? "bg-amber-950/45 border-amber-700/80"
+                        : "bg-amber-50 border-amber-300"
+                    }`}
+                  >
+                    <span
+                      className={`font-bold px-2.5 py-0.5 rounded-full text-[10px] shrink-0 ${
+                        isSoft
+                          ? "bg-amber-600 text-amber-50"
+                          : "bg-amber-500 text-[#000e13]"
+                      }`}
+                    >
                       Type BA
                     </span>
-                    <span className={`font-semibold ${textColor}`}>| Vario 160 (REWORK_BA)</span>
+                    <span
+                      className={`font-semibold ${
+                        isSoft ? "text-amber-200" : "text-amber-900"
+                      }`}
+                    >
+                      | Vario 160 (REWORK_BA)
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className={`px-6 py-4 border-t flex items-center justify-end shrink-0 safe-bottom-nav ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-[#e6dece]/50 border-[#232323]/15"}`}>
+            {/* Footer */}
+            <div
+              className={`px-4 py-3 sm:px-6 sm:py-4 border-t flex items-center justify-end shrink-0 ${
+                isSoft
+                  ? "bg-[#1a1f2c] border-slate-700"
+                  : "bg-[#e6dece]/50 border-[#232323]/15"
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setIsLegendOpen(false)}
-                className={`px-5 py-2 rounded-full text-xs font-bold transition ${
-                  isSoft ? "bg-indigo-600 hover:bg-indigo-700 text-white" : "bg-[#000e13] hover:bg-[#232323] text-[#ffdead]"
+                className={`w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-full text-xs font-extrabold transition ${
+                  isSoft
+                    ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+                    : "bg-[#000e13] hover:bg-[#232323] text-[#ffdead]"
                 }`}
               >
                 Tutup
@@ -668,6 +759,7 @@ export default function Home() {
           </div>
         </div>
       )}
+
 
       {/* MODAL / BOTTOM SHEET PENGATURAN SISTEM QC */}
       {isSettingOpen && (
