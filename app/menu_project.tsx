@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
   Upload, Plus, Trash2, Edit, CheckCircle, XCircle, Calendar,
-  Package, ArrowRight, Image as ImageIcon, Camera, X, Info, Loader2, PenTool,
+  Package, ArrowRight, ArrowDown, Image as ImageIcon, Camera, X, Loader2, PenTool,
   FileText, Copy, Check, ZoomIn, ZoomOut, RotateCcw
 } from "lucide-react";
 import PhotoAnnotatorModal from "./components/PhotoAnnotatorModal";
@@ -13,6 +14,7 @@ export interface AdditionalComponentEntry {
   name: string;
   qty: number;
 }
+
 
 export interface QCItem {
   id: string;
@@ -127,7 +129,6 @@ function generateTextReport(proj: Project): string {
       }
     };
 
-    // Jika tidak ada job tercentang
     if (jobs.length === 0) {
       const fallbackType = `Type ${item.typeItem || "AE"}`;
       addStats(ensureGroup(reworkGroups, fallbackType));
@@ -142,14 +143,12 @@ function generateTextReport(proj: Project): string {
       .map((j) => formatJobTitle(j))
       .sort();
 
-    // 1. Jika HANYA Rework saja -> masuk kelompok Type AE / Type BA
     if (hasRework && otherJobs.length === 0) {
       const typeLabel = hasReworkAE ? "Type AE" : "Type BA";
       addStats(ensureGroup(reworkGroups, typeLabel));
       return;
     }
 
-    // 2. Jika Rework + job lain (atau kombinasi multi-job) -> sertakan Rework_AE / Rework_BA
     const comboParts: string[] = [];
     if (hasReworkAE) {
       comboParts.push("Rework_AE");
@@ -395,14 +394,12 @@ export default function MenuProject({
       .catch(() => {});
   }, []);
 
-  // State modal laporan teks
   const [reportModal, setReportModal] = useState<{
     title: string;
     text: string;
   } | null>(null);
   const [isCopied, setIsCopied] = useState(false);
 
-  // State lightbox preview gambar full size & zoom
   const [previewImage, setPreviewImage] = useState<{
     src: string;
     title: string;
@@ -412,7 +409,6 @@ export default function MenuProject({
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
-  // State modal coretan / anotasi foto
   const [annotatorTarget, setAnnotatorTarget] = useState<{
     type: "item" | "receipt";
     index?: number;
@@ -437,12 +433,49 @@ export default function MenuProject({
   ]);
 
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  const [isLegendOpen, setIsLegendOpen] = useState(false);
+  const detailScrollRef = useRef<HTMLDivElement | null>(null);
+  const [showScrollHint, setShowScrollHint] = useState(false);
 
+  const checkDetailScroll = () => {
+    const el = detailScrollRef.current;
+    if (!el) {
+      setShowScrollHint(false);
+      return;
+    }
+    const isAtBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+    setShowScrollHint(!isAtBottom && el.scrollHeight > el.clientHeight + 8);
+  };
+
+  useEffect(() => {
+    if (!selectedProject) {
+      setShowScrollHint(false);
+      return;
+    }
+    const timer = setTimeout(checkDetailScroll, 150);
+    window.addEventListener("resize", checkDetailScroll);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", checkDetailScroll);
+    };
+  }, [selectedProject]);
+
+
+  // Palet Warna: Warm Apricot & Linen (Light) vs Slate Dark (Soft)
   const isSoft = theme === "soft";
-  const cardBg = isSoft ? "bg-[#222834] border-slate-700 text-slate-100" : "bg-white border-slate-200 text-slate-900";
-  const textColor = isSoft ? "text-slate-100" : "text-slate-900";
-  const mutedText = isSoft ? "text-slate-400" : "text-slate-500";
+  const cardBg = isSoft
+    ? "bg-[#222834] border-slate-700 text-slate-100"
+    : "bg-[#f4f0e8] border-[#232323]/20 text-[#000e13]";
+  const subBg = isSoft
+    ? "bg-[#1a1f2c] border-slate-700"
+    : "bg-[#e6dece]/65 border-[#232323]/15";
+  const textColor = isSoft ? "text-slate-100" : "text-[#000e13]";
+  const mutedText = isSoft ? "text-slate-400" : "text-[#666666]";
+  const primaryBtn = isSoft
+    ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+    : "bg-[#000e13] hover:bg-[#232323] text-[#ffdead]";
+  const accentBtn = isSoft
+    ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+    : "bg-[#ffdead] hover:bg-[#f7cf95] text-[#000e13] border border-[#232323]/25";
 
   useEffect(() => {
     if (isCreateModalOpen) {
@@ -481,7 +514,6 @@ export default function MenuProject({
     });
     setIsCopied(false);
   };
-
 
   const handleCopyReport = async () => {
     if (!reportModal) return;
@@ -937,117 +969,44 @@ export default function MenuProject({
   };
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      {/* Card Panduan / Legenda */}
-      <div className={`border rounded-2xl p-4 shadow-xs space-y-4 transition-colors duration-200 ${cardBg}`}>
-        <div
-          onClick={() => setIsLegendOpen(!isLegendOpen)}
-          className="flex items-center justify-between cursor-pointer select-none"
-        >
-          <div className={`flex items-center gap-2 font-bold text-sm ${isSoft ? "text-slate-100" : "text-slate-800"}`}>
-            <Info className="text-indigo-500" size={18} />
-            <span>Keterangan Status, Alasan QC & Model Type</span>
-          </div>
-          <button
-            type="button"
-            className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 ${
-              isSoft ? "bg-[#2a3245] text-slate-300 hover:bg-[#323b52]" : "bg-slate-100 text-slate-500 hover:bg-slate-200/70"
-            }`}
-          >
-            <span>{isLegendOpen ? "Sembunyikan" : "Tampilkan"}</span>
-            <span className={`transform transition-transform duration-200 inline-block ${isLegendOpen ? "rotate-180" : ""}`}>▼</span>
-          </button>
-        </div>
-
-        {isLegendOpen && (
-          <div className={`space-y-4 pt-3 border-t text-xs animate-fadeIn ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
-              <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
-                Status QC
-              </div>
-              <div className="md:col-span-9 flex flex-wrap gap-2.5">
-                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-emerald-950/40 border-emerald-800" : "bg-emerald-50 border-emerald-200"}`}>
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
-                  <span className={`font-bold ${isSoft ? "text-emerald-300" : "text-emerald-900"}`}>GOOD:</span>
-                  <span className={isSoft ? "text-emerald-200" : "text-emerald-700"}>Produk normal / lulus QC</span>
-                </div>
-                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-rose-50 border-rose-200"}`}>
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0"></span>
-                  <span className={`font-bold ${isSoft ? "text-rose-300" : "text-rose-900"}`}>NOT GOOD:</span>
-                  <span className={isSoft ? "text-rose-200" : "text-rose-700"}>Produk memiliki kendala</span>
-                </div>
-              </div>
-            </div>
-
-            <div className={`grid grid-cols-1 md:grid-cols-12 gap-2 items-start pt-2 border-t ${isSoft ? "border-slate-700/70" : "border-slate-100/80"}`}>
-              <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] pt-1 ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
-                Alasan Kendala (NG)
-              </div>
-              <div className="md:col-span-9 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                <div className={`border p-2.5 rounded-xl shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                  <strong className={`block font-bold ${textColor}`}>SPEED MATI</strong>
-                  <span className={mutedText}>Angka speed tidak bertambah</span>
-                </div>
-                <div className={`border p-2.5 rounded-xl shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                  <strong className={`block font-bold ${textColor}`}>BLANK</strong>
-                  <span className={mutedText}>LCD tidak ada tampilan & lampu navigasi mati</span>
-                </div>
-                {ngReasonList
-                  .filter((r) => r !== "SPEED MATI" && r !== "BLANK")
-                  .map((reason) => (
-                    <div key={reason} className={`border p-2.5 rounded-xl shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                      <strong className={`block font-bold ${textColor}`}>{reason}</strong>
-                      <span className={mutedText}>Kendala terdeteksi pada item</span>
-                    </div>
-                  ))}
-              </div>
-            </div>
-
-            <div className={`grid grid-cols-1 md:grid-cols-12 gap-2 items-center pt-2 border-t ${isSoft ? "border-slate-700/70" : "border-slate-100/80"}`}>
-              <div className={`md:col-span-3 font-extrabold uppercase tracking-wider text-[11px] ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
-                Model Type
-              </div>
-              <div className="md:col-span-9 flex flex-wrap gap-2.5">
-                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-indigo-950/50 border-indigo-800" : "bg-indigo-50/70 border-indigo-200"}`}>
-                  <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${isSoft ? "bg-indigo-900 text-indigo-200 border-indigo-700" : "bg-indigo-100 text-indigo-900 border-indigo-200"}`}>
-                    Type AE
-                  </span>
-                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 150 (REWORK_AE)</span>
-                </div>
-                <div className={`border px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs ${isSoft ? "bg-amber-950/50 border-amber-800" : "bg-amber-50/70 border-amber-200"}`}>
-                  <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${isSoft ? "bg-amber-900 text-amber-200 border-amber-700" : "bg-amber-100 text-amber-900 border-amber-200"}`}>
-                    Type BA
-                  </span>
-                  <span className={`font-semibold ${isSoft ? "text-slate-200" : "text-slate-700"}`}>| Vario 160 (REWORK_BA)</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
+    <div className="space-y-5 sm:space-y-6 animate-fadeIn">
       {/* Header Daftar Project */}
       <div className="flex items-center justify-between">
-        <h2 className={`text-lg font-extrabold flex items-center gap-2 ${textColor}`}>
-          <Package className="text-indigo-500" size={20} />
+        <h2 className={`text-base sm:text-lg font-extrabold flex items-center gap-2 ${textColor}`}>
+          <Package className={isSoft ? "text-indigo-400" : "text-[#000e13]"} size={20} />
           <span>Daftar Project QC ({projects.length})</span>
         </h2>
-        <span className={`text-xs px-3 py-1 rounded-full font-medium ${isSoft ? "bg-[#222834] text-slate-300 border border-slate-700" : "bg-slate-200 text-slate-600"}`}>
-          Klik card untuk melihat detail
+        <span
+          className={`text-[11px] px-3 py-1 rounded-full font-bold ${
+            isSoft
+              ? "bg-[#222834] text-slate-300 border border-slate-700"
+              : "bg-[#ffdead] text-[#000e13] border border-[#232323]/25"
+          }`}
+        >
+          <span className="sm:hidden">Geser samping &rarr;</span>
+          <span className="hidden sm:inline">Klik card untuk melihat detail</span>
         </span>
       </div>
 
-      {/* Grid Card Project */}
+      {/* Carousel Horizontal Scroll Snap (Mobile) / Grid (Desktop) */}
       {loading ? (
-        <div className="text-center py-20 text-slate-400 font-medium">Memuat data project...</div>
+        <div className={`text-center py-16 font-medium ${mutedText}`}>Memuat data project...</div>
       ) : projects.length === 0 ? (
-        <div className={`rounded-2xl border border-dashed p-12 text-center ${isSoft ? "bg-[#222834] border-slate-700 text-slate-400" : "bg-white border-slate-300 text-slate-400"}`}>
+        <div
+          className={`rounded-3xl border border-dashed p-12 text-center ${
+            isSoft
+              ? "bg-[#222834] border-slate-700 text-slate-400"
+              : "bg-[#f4f0e8] border-[#232323]/25 text-[#666666]"
+          }`}
+        >
           <Package size={48} className="mx-auto mb-3 opacity-40" />
           <p className={`font-semibold ${textColor}`}>Belum ada Project QC</p>
-          <p className={`text-xs mt-1 ${mutedText}`}>Admin dapat membuat project baru melalui tombol di atas.</p>
+          <p className={`text-xs mt-1 ${mutedText}`}>
+            Tekan tombol + di kanan bawah untuk membuat project baru.
+          </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 overflow-x-auto sm:overflow-visible snap-x snap-mandatory scroll-smooth no-scrollbar pb-3 sm:pb-0">
           {projects.map((proj) => {
             const jobCounts: { [key: string]: number } = {};
             proj.items.forEach((item) => {
@@ -1064,52 +1023,64 @@ export default function MenuProject({
               <div
                 key={proj.projectId}
                 onClick={() => !isDeletingThis && setSelectedProject(proj)}
-                className={`rounded-2xl border hover:border-indigo-400 hover:shadow-lg transition cursor-pointer overflow-hidden flex flex-col group relative ${cardBg} ${
-                  isDeletingThis ? "opacity-50 pointer-events-none" : ""
-                }`}
+                className={`w-[85vw] max-w-[340px] sm:w-auto sm:max-w-none shrink-0 snap-center rounded-3xl border hover:shadow-lg transition-all duration-200 cursor-pointer overflow-hidden flex flex-col group relative shadow-xs ${cardBg} ${
+                  isSoft ? "hover:border-indigo-400" : "hover:border-[#232323]/50"
+                } ${isDeletingThis ? "opacity-50 pointer-events-none" : ""}`}
               >
-                <div className={`p-5 border-b flex items-start justify-between ${isSoft ? "border-slate-700/60" : "border-slate-100"}`}>
-                  <div>
-                    <h3 className={`font-extrabold text-lg group-hover:text-indigo-400 transition ${textColor}`}>
+                <div className={`p-5 border-b flex items-start justify-between gap-2 ${isSoft ? "border-slate-700/60" : "border-[#232323]/10"}`}>
+                  <div className="min-w-0">
+                    <h3 className={`font-extrabold text-lg truncate transition ${textColor}`}>
                       {proj.title}
                     </h3>
                     <div className={`flex items-center gap-1.5 text-xs mt-1 ${mutedText}`}>
-                      <Calendar size={14} />
+                      <Calendar size={13} />
                       {new Date(proj.date).toLocaleDateString("id-ID", { dateStyle: "medium" })}
                     </div>
                   </div>
                   <span
-                    className={`text-xs px-2.5 py-1 rounded-full font-bold ${
+                    className={`text-[10px] sm:text-xs px-2.5 py-1 rounded-full font-bold shrink-0 border ${
                       proj.status === "Done Payment"
                         ? isSoft
-                          ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                          : "bg-emerald-100 text-emerald-800"
+                          ? "bg-emerald-950 text-emerald-300 border-emerald-800"
+                          : "bg-[#e1e9dc] text-[#3d6342] border-[#b9ccb0]"
                         : isSoft
-                        ? "bg-amber-950 text-amber-300 border border-amber-800"
-                        : "bg-amber-100 text-amber-800"
+                        ? "bg-amber-950 text-amber-300 border-amber-800"
+                        : "bg-[#ffdead] text-[#000e13] border-[#232323]/20"
                     }`}
                   >
                     {proj.status}
                   </span>
                 </div>
 
-                <div className={`p-4 grid grid-cols-4 gap-2 ${isSoft ? "bg-[#1a1f2c]/60" : "bg-slate-50/50"}`}>
+                {/* Thumbnail Grid 4 kolom */}
+                <div className={`p-4 grid grid-cols-4 gap-2 ${isSoft ? "bg-[#1a1f2c]/60" : "bg-[#e6dece]/50"}`}>
                   {proj.items.slice(0, 4).map((item, idx) => (
-                    <div key={idx} className={`aspect-square rounded-lg overflow-hidden relative border ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-200"}`}>
+                    <div
+                      key={idx}
+                      className={`aspect-square rounded-2xl overflow-hidden relative border ${
+                        isSoft ? "bg-slate-800 border-slate-700" : "bg-[#000e13] border-[#232323]/20"
+                      }`}
+                    >
                       {item.photo ? (
                         <img src={item.photo} alt={`QC ${item.id}`} className="w-full h-full object-cover" />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-slate-400">
+                        <div className="w-full h-full flex items-center justify-center text-[#f4f0e8]/50">
                           <ImageIcon size={16} />
                         </div>
                       )}
-                      <span className="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] px-1 rounded">
+                      <span className="absolute bottom-1 right-1 bg-[#000000]/80 text-[#ffdead] text-[9px] px-1.5 py-0.5 rounded-full font-bold">
                         #{item.id}
                       </span>
                     </div>
                   ))}
                   {proj.items.length > 4 && (
-                    <div className={`aspect-square rounded-lg flex items-center justify-center text-xs font-bold ${isSoft ? "bg-slate-800 text-slate-300 border border-slate-700" : "bg-slate-200 text-slate-600"}`}>
+                    <div
+                      className={`aspect-square rounded-2xl flex items-center justify-center text-xs font-extrabold border ${
+                        isSoft
+                          ? "bg-slate-800 text-slate-300 border-slate-700"
+                          : "bg-[#f4f0e8] text-[#000e13] border-[#232323]/20"
+                      }`}
+                    >
                       +{proj.items.length - 4}
                     </div>
                   )}
@@ -1117,30 +1088,41 @@ export default function MenuProject({
 
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div className="space-y-3 mb-4">
+                    {/* 3 Kotak Statistik: Total, Good, NG */}
                     <div className="grid grid-cols-3 gap-2 text-center">
-                      <div className={`p-2 rounded-xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
+                      <div className={`p-2 rounded-2xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-[#e6dece] border-[#232323]/20"}`}>
                         <div className={`text-[10px] uppercase font-bold ${mutedText}`}>Total</div>
-                        <div className={`text-base font-black ${textColor}`}>{proj.totalPcs} Pcs</div>
+                        <div className={`text-base font-black ${textColor}`}>{proj.totalPcs}</div>
                       </div>
-                      <div className={`p-2 rounded-xl border ${isSoft ? "bg-emerald-950/40 border-emerald-900/50" : "bg-emerald-50 border-emerald-100"}`}>
-                        <div className="text-[10px] uppercase font-bold text-emerald-500">Good</div>
-                        <div className="text-base font-black text-emerald-500">{proj.summaryGood}</div>
+                      <div className={`p-2 rounded-2xl border ${isSoft ? "bg-emerald-950/40 border-emerald-900/50" : "bg-[#e1e9dc] border-[#b9ccb0]"}`}>
+                        <div className={`text-[10px] uppercase font-bold ${isSoft ? "text-emerald-400" : "text-[#3d6342]"}`}>Good</div>
+                        <div className={`text-base font-black ${isSoft ? "text-emerald-400" : "text-[#3d6342]"}`}>{proj.summaryGood}</div>
                       </div>
-                      <div className={`p-2 rounded-xl border ${isSoft ? "bg-rose-950/40 border-rose-900/50" : "bg-rose-50 border-rose-100"}`}>
-                        <div className="text-[10px] uppercase font-bold text-rose-500">Not Good</div>
-                        <div className="text-base font-black text-rose-500">{proj.summaryNG}</div>
+                      <div className={`p-2 rounded-2xl border ${isSoft ? "bg-rose-950/40 border-rose-900/50" : "bg-[#f3dcd8] border-[#dfbbb5]"}`}>
+                        <div className={`text-[10px] uppercase font-bold ${isSoft ? "text-rose-400" : "text-[#993c36]"}`}>NG</div>
+                        <div className={`text-base font-black ${isSoft ? "text-rose-400" : "text-[#993c36]"}`}>{proj.summaryNG}</div>
                       </div>
                     </div>
 
-                    <div className={`border p-2.5 rounded-xl ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-indigo-50/50 border-indigo-100"}`}>
-                      <div className={`text-[10px] uppercase font-bold mb-1.5 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>Rekap Job:</div>
+                    {/* Rekap Job */}
+                    <div className={`border p-3 rounded-2xl ${subBg}`}>
+                      <div className={`text-[10px] uppercase font-extrabold mb-2 tracking-wide ${textColor}`}>
+                        REKAP JOB:
+                      </div>
                       {Object.keys(jobCounts).length === 0 ? (
-                        <div className="text-xs text-slate-400">-</div>
+                        <div className={`text-xs ${mutedText}`}>-</div>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {Object.entries(jobCounts).map(([jobName, count]) => (
-                            <span key={jobName} className={`text-[10px] border font-semibold px-2 py-0.5 rounded-md shadow-2xs ${isSoft ? "bg-[#222834] border-slate-700 text-slate-200" : "bg-white border-indigo-200 text-indigo-900"}`}>
-                              {jobName} : <strong className={isSoft ? "text-indigo-400" : "text-indigo-600"}>{count}</strong>
+                            <span
+                              key={jobName}
+                              className={`text-[10px] border font-bold px-2.5 py-1 rounded-full ${
+                                isSoft
+                                  ? "bg-[#222834] border-slate-700 text-slate-200"
+                                  : "bg-[#f4f0e8] border-[#232323]/20 text-[#000e13]"
+                              }`}
+                            >
+                              {jobName}: {count}
                             </span>
                           ))}
                         </div>
@@ -1148,16 +1130,20 @@ export default function MenuProject({
                     </div>
                   </div>
 
-                  <div className={`flex items-center justify-between pt-2 border-t ${isSoft ? "border-slate-700/60" : "border-slate-100"}`}>
-                    <span className={`text-xs font-bold group-hover:underline flex items-center gap-1 ${isSoft ? "text-indigo-400" : "text-indigo-600"}`}>
-                      Lihat Detail QC <ArrowRight size={14} />
+                  <div className={`flex items-center justify-between pt-3 border-t ${isSoft ? "border-slate-700/60" : "border-[#232323]/10"}`}>
+                    <span className={`text-xs font-extrabold group-hover:underline flex items-center gap-1 ${textColor}`}>
+                      Detail QC <ArrowRight size={14} />
                     </span>
                     {(userRole === "admin" || userRole === "super_admin") && (
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={(e) => handleOpenReportModal(proj, e)}
-                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-emerald-400 hover:bg-slate-800" : "text-slate-500 hover:text-emerald-600 hover:bg-slate-100"}`}
+                          className={`p-1.5 rounded-full transition ${
+                            isSoft
+                              ? "text-slate-400 hover:text-emerald-400 hover:bg-slate-800"
+                              : "text-[#232323] hover:text-[#3d6342] hover:bg-[#e1e9dc]"
+                          }`}
                           title="Buat Laporan Teks"
                         >
                           <FileText size={16} />
@@ -1165,7 +1151,11 @@ export default function MenuProject({
                         <button
                           type="button"
                           onClick={(e) => handleOpenEditProject(proj, e)}
-                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800" : "text-slate-500 hover:text-indigo-600 hover:bg-slate-100"}`}
+                          className={`p-1.5 rounded-full transition ${
+                            isSoft
+                              ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-800"
+                              : "text-[#232323] hover:text-[#000e13] hover:bg-[#ffdead]"
+                          }`}
                           title="Edit Project"
                         >
                           <Edit size={16} />
@@ -1174,10 +1164,14 @@ export default function MenuProject({
                           type="button"
                           disabled={isDeletingThis}
                           onClick={(e) => handleDeleteProject(proj, e)}
-                          className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50" : "text-slate-500 hover:text-rose-600 hover:bg-rose-50"}`}
+                          className={`p-1.5 rounded-full transition ${
+                            isSoft
+                              ? "text-slate-400 hover:text-rose-400 hover:bg-rose-950/50"
+                              : "text-[#232323] hover:text-[#993c36] hover:bg-[#f3dcd8]"
+                          }`}
                           title="Hapus Project & Kembalikan Stok"
                         >
-                          {isDeletingThis ? <Loader2 size={16} className="animate-spin text-rose-500" /> : <Trash2 size={16} />}
+                          {isDeletingThis ? <Loader2 size={16} className="animate-spin text-[#993c36]" /> : <Trash2 size={16} />}
                         </button>
                       </div>
                     )}
@@ -1190,862 +1184,1031 @@ export default function MenuProject({
       )}
 
       {/* MODAL CREATE / EDIT PROJECT */}
-      {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className={`rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto border ${cardBg}`}>
-            <div className={`px-6 py-4 flex items-center justify-between shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
-              <h3 className="font-extrabold text-lg flex items-center gap-2">
-                <Package size={20} className="text-indigo-400" />
-                {editingProjectId ? "Edit Project QC" : "New Project QC"}
-              </h3>
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleCloseCreateModal}
-                className="text-slate-400 hover:text-white disabled:opacity-40 p-1 rounded-lg transition"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-6 flex-1">
-              <div className={`p-4 rounded-2xl border space-y-4 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                <h4 className={`font-bold text-sm ${textColor}`}>Status & Pengiriman Project</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Status Project</label>
-                    <select
-                      value={projectStatus}
-                      onChange={(e) => setProjectStatus(e.target.value)}
-                      disabled={isSaving}
-                      className={`w-full border rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                        isSoft ? "bg-[#222834] border-slate-600 text-slate-100" : "bg-white border-slate-300 text-slate-800"
-                      }`}
-                    >
-                      <option value="Proses Pengiriman Menuju User">Proses Pengiriman Menuju User</option>
-                      <option value="Done Payment">Done Payment</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>
-                      Upload Resi Paket {projectStatus.includes("Pengiriman") && <span className="text-indigo-500 font-bold">(Opsional)</span>}
-                    </label>
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <label className={`cursor-pointer border hover:border-indigo-500 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition shadow-2xs ${
-                        isSoft ? "bg-[#222834] border-slate-600 text-slate-200" : "bg-white border-slate-300 text-slate-700"
-                      }`}>
-                        <Upload size={14} /> Pilih Foto Resi
-                        <input type="file" accept="image/*" disabled={isSaving} onChange={handleReceiptUpload} className="hidden" />
-                      </label>
-                      {receiptPhoto && (
-                        <span className="text-xs text-emerald-500 font-bold flex items-center gap-1">
-                          <CheckCircle size={14} /> Resi Terlampir
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {receiptPhoto && (
-                  <div className="mt-2 flex items-center gap-3 flex-wrap">
-                    <div className="relative w-32 h-20 rounded-xl overflow-hidden border border-slate-400">
-                      <img src={receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => setReceiptPhoto("")}
-                        className="absolute top-1 right-1 bg-red-600 text-white p-1 rounded-full text-xs shadow"
-                        title="Hapus foto resi"
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() =>
-                        setAnnotatorTarget({
-                          type: "receipt",
-                          src: receiptPhoto,
-                          title: "Tandai / Coret Foto Resi",
-                        })
-                      }
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 shadow-xs transition"
-                    >
-                      <PenTool size={13} />
-                      <span>Tandai / Coret</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className={`font-bold text-sm ${textColor}`}>Dokumentasi Hasil QC ({qcItems.length} Pcs)</h4>
-                </div>
-
-                {qcItems.map((item, index) => (
-                  <div key={index} className={`border-2 rounded-2xl p-4 sm:p-5 relative space-y-4 shadow-sm ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-white border-slate-200"}`}>
-                    <div className={`flex items-center justify-between border-b pb-3 ${isSoft ? "border-slate-700" : "border-slate-100"}`}>
-                      <span className="bg-indigo-600 text-white font-black text-xs px-3 py-1 rounded-full">
-                        #{item.id}
-                      </span>
-                      {qcItems.length > 1 && (
-                        <button
-                          type="button"
-                          disabled={isSaving}
-                          onClick={() => handleRemoveItem(index)}
-                          className="text-slate-400 hover:text-red-500 p-1.5 rounded-lg transition"
-                          title="Hapus Item"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {/* Kolom 1: Foto Dokumentasi */}
-                      <div className="flex flex-col gap-2">
-                        <label className={`text-xs font-bold ${textColor}`}>Foto Dokumentasi *</label>
-                        <div className={`aspect-video md:aspect-square rounded-xl border-2 border-dashed flex flex-col items-center justify-center overflow-hidden relative group ${
-                          isSoft ? "bg-[#222834] border-slate-600" : "bg-slate-100 border-slate-300"
-                        }`}>
-                          {item.photo ? (
-                            <img src={item.photo} alt={`Preview ${index}`} className="w-full h-full object-cover" />
-                          ) : (
-                            <label className="cursor-pointer flex flex-col items-center justify-center p-4 text-center w-full h-full hover:opacity-80 transition">
-                              <Camera size={28} className="text-slate-400 mb-1" />
-                              <span className={`text-xs font-bold ${textColor}`}>Ambil / Upload Foto</span>
-                              <span className={`text-[10px] ${mutedText}`}>Galeri atau Kamera</span>
-                              <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
-                            </label>
-                          )}
-                        </div>
-
-                        {item.photo && (
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() =>
-                                setAnnotatorTarget({
-                                  type: "item",
-                                  index,
-                                  src: item.photo,
-                                  title: `Tandai / Coret Foto #${item.id}`,
-                                })
-                              }
-                              className="py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center justify-center gap-1 transition shadow-2xs"
-                            >
-                              <PenTool size={12} /> Coret
-                            </button>
-                            <label className={`cursor-pointer py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 border transition ${
-                              isSoft
-                                ? "bg-[#222834] border-slate-600 text-slate-200 hover:bg-slate-700"
-                                : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
-                            }`}>
-                              <Camera size={12} /> Ganti
-                              <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
-                            </label>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Kolom 2: Check Job */}
-                      <div className="flex flex-col gap-2">
-                        <label className={`text-xs font-bold ${textColor}`}>Check Job (Pilih min. 1) *</label>
-                        <div className={`border rounded-xl p-3 space-y-2 max-h-48 overflow-y-auto ${isSoft ? "bg-[#222834] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                          {jobList.map((job) => (
-                            <label key={job} className={`flex items-center gap-2 text-xs font-medium cursor-pointer ${textColor}`}>
-                              <input
-                                type="checkbox"
-                                disabled={isSaving}
-                                checked={Boolean(item.jobs && item.jobs.includes(job))}
-                                onChange={() => handleJobToggle(index, job)}
-                                className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
-                              />
-                              {job}
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Kolom 3: Option QC, Alasan Not Good, Komponen Kurang, dan Additional Component */}
-                      <div className="flex flex-col gap-3">
-                        <div className="flex flex-col gap-1.5">
-                          <label className={`text-xs font-bold ${textColor}`}>Option QC *</label>
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() => handleItemChange(index, "optionQC", "Good")}
-                              className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${
-                                item.optionQC === "Good"
-                                  ? "bg-emerald-600 text-white shadow-sm"
-                                  : isSoft
-                                  ? "bg-[#222834] text-slate-300 hover:bg-slate-700"
-                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                              }`}
-                            >
-                              <CheckCircle size={14} /> Good
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() => handleItemChange(index, "optionQC", "Not Good")}
-                              className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${
-                                item.optionQC === "Not Good"
-                                  ? "bg-rose-600 text-white shadow-sm"
-                                  : isSoft
-                                  ? "bg-[#222834] text-slate-300 hover:bg-slate-700"
-                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                              }`}
-                            >
-                              <XCircle size={14} /> Not Good
-                            </button>
-                          </div>
-                        </div>
-
-                        {item.optionQC === "Not Good" && (
-                          <div className={`border rounded-xl p-3 space-y-2 ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-rose-50 border-rose-200"}`}>
-                            <span className={`text-[11px] font-bold block ${isSoft ? "text-rose-300" : "text-rose-800"}`}>Alasan Not Good:</span>
-                            {ngReasonList.map((reason) => {
-                              const isChecked = Boolean(item.ngReasons?.[reason]);
-                              return (
-                                <div key={reason} className="space-y-1">
-                                  <label className={`flex items-center gap-2 text-xs font-medium cursor-pointer ${isSoft ? "text-rose-200" : "text-rose-900"}`}>
-                                    <input
-                                      type="checkbox"
-                                      disabled={isSaving}
-                                      checked={isChecked}
-                                      onChange={(e) => {
-                                        const checked = e.target.checked;
-                                        handleItemChange(index, "ngReasons", {
-                                          ...(item.ngReasons || {}),
-                                          [reason]: checked,
-                                        });
-                                      }}
-                                      className="rounded text-rose-600 focus:ring-rose-500 w-4 h-4"
-                                    />
-                                    {reason}
-                                  </label>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        <div className={`border rounded-xl p-3 space-y-2 ${isSoft ? "bg-amber-950/40 border-amber-800" : "bg-amber-50 border-amber-200"}`}>
-                          <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${isSoft ? "text-amber-300" : "text-amber-900"}`}>
-                            <input
-                              type="checkbox"
-                              disabled={isSaving}
-                              checked={Boolean(item.kurangKomponen)}
-                              onChange={(e) => handleItemChange(index, "kurangKomponen", e.target.checked)}
-                              className="rounded text-amber-600 focus:ring-amber-500 w-4 h-4"
-                            />
-                            Komponen Kurang (Universal)
-                          </label>
-                          {item.kurangKomponen && (
-                            <input
-                              type="text"
-                              disabled={isSaving}
-                              placeholder="Detail komponen yang kurang..."
-                              value={item.kurangKomponenDetail || ""}
-                              onChange={(e) => handleItemChange(index, "kurangKomponenDetail", e.target.value)}
-                              className={`w-full border rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 ${
-                                isSoft ? "bg-[#222834] border-amber-700 text-slate-100" : "bg-white border-amber-300 text-slate-800"
-                              }`}
-                            />
-                          )}
-                        </div>
-
-                        <div className={`border rounded-xl p-3 space-y-2.5 ${isSoft ? "bg-indigo-950/40 border-indigo-800" : "bg-indigo-50/70 border-indigo-200"}`}>
-                          <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${isSoft ? "text-indigo-300" : "text-indigo-900"}`}>
-                            <input
-                              type="checkbox"
-                              disabled={isSaving}
-                              checked={Boolean(item.hasAdditionalComponent)}
-                              onChange={(e) => handleToggleAdditionalComponent(index, e.target.checked)}
-                              className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
-                            />
-                            Additional Component
-                          </label>
-
-                          {item.hasAdditionalComponent && (
-                            <div className="space-y-2 pt-1">
-                              {(item.additionalComponents || []).map((addComp, addIdx) => (
-                                <div key={addIdx} className="flex items-center gap-1.5">
-                                  <select
-                                    disabled={isSaving}
-                                    value={addComp.stockId}
-                                    onChange={(e) => handleSelectAdditionalStock(index, addIdx, e.target.value)}
-                                    className={`flex-1 min-w-0 border rounded-lg px-2 py-1.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
-                                      isSoft
-                                        ? "bg-[#222834] border-indigo-700 text-slate-100"
-                                        : "bg-white border-indigo-300 text-slate-800"
-                                    }`}
-                                  >
-                                    <option value="">-- Pilih Komponen --</option>
-                                    {availableComponents.map((comp) => (
-                                      <option key={comp.id} value={comp.id}>
-                                        {comp.name} (Stok: {comp.quantity})
-                                      </option>
-                                    ))}
-                                  </select>
-
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    disabled={isSaving}
-                                    value={addComp.qty}
-                                    onChange={(e) =>
-                                      handleChangeAdditionalQty(index, addIdx, parseInt(e.target.value, 10))
-                                    }
-                                    className={`w-14 border rounded-lg px-1.5 py-1.5 text-[11px] font-bold text-center focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
-                                      isSoft
-                                        ? "bg-[#222834] border-indigo-700 text-slate-100"
-                                        : "bg-white border-indigo-300 text-slate-800"
-                                    }`}
-                                    title="Jumlah terpakai (Pcs)"
-                                  />
-
-                                  {(item.additionalComponents || []).length > 1 && (
-                                    <button
-                                      type="button"
-                                      disabled={isSaving}
-                                      onClick={() => handleRemoveAdditionalRow(index, addIdx)}
-                                      className="p-1 text-slate-400 hover:text-rose-500 rounded transition shrink-0"
-                                      title="Hapus komponen ini"
-                                    >
-                                      <Trash2 size={13} />
-                                    </button>
-                                  )}
-                                </div>
-                              ))}
-
-                              <button
-                                type="button"
-                                disabled={isSaving}
-                                onClick={() => handleAddAdditionalRow(index)}
-                                className={`w-full py-1.5 border border-dashed rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
-                                  isSoft
-                                    ? "border-indigo-700 text-indigo-300 hover:bg-indigo-900/40"
-                                    : "border-indigo-300 text-indigo-700 bg-white/80 hover:bg-indigo-100/60"
-                                }`}
-                              >
-                                <Plus size={12} /> Tambah Komponen
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Note (Opsional)</label>
-                      <input
-                        type="text"
-                        disabled={isSaving}
-                        placeholder="Catatan tambahan untuk item ini..."
-                        value={item.note}
-                        onChange={(e) => handleItemChange(index, "note", e.target.value)}
-                        className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                          isSoft ? "bg-[#222834] border-slate-600 text-slate-100" : "bg-slate-50 border-slate-300 text-slate-800"
-                        }`}
-                      />
-                    </div>
-                  </div>
-                ))}
-
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={handleAddItem}
-                    className={`w-full py-3 border-2 border-dashed rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition shadow-2xs disabled:opacity-50 ${
-                      isSoft
-                        ? "bg-[#222834] hover:bg-[#2a3245] text-indigo-300 border-slate-600"
-                        : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-300"
-                    }`}
-                  >
-                    <Plus size={16} /> Tambah Item QC (+)
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className={`px-6 py-4 border-t flex items-center justify-end gap-3 shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleCloseCreateModal}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition disabled:opacity-40 ${isSoft ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-200"}`}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleSaveProject}
-                className={`px-6 py-2.5 rounded-xl text-xs font-extrabold transition shadow-md flex items-center gap-2 ${
-                  isSaving
-                    ? "bg-indigo-500/80 text-white cursor-not-allowed"
-                    : "bg-indigo-600 hover:bg-indigo-700 text-white"
+      {isCreateModalOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[105] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 pt-[72px] pb-3 sm:p-4">
+            <div
+              className={`animate-fadeIn rounded-3xl max-w-3xl w-full h-full sm:h-auto sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border ${cardBg}`}
+            >
+              <div
+                className={`px-6 py-4 flex items-center justify-between shrink-0 ${
+                  isSoft
+                    ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100"
+                    : "bg-[#000e13] text-[#f4f0e8]"
                 }`}
               >
-                {isSaving ? (
-                  <>
-                    <Loader2 size={15} className="animate-spin" />
-                    <span>Menyimpan Project...</span>
-                  </>
-                ) : (
-                  <span>Save Project</span>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL DETAIL PROJECT */}
-      {selectedProject && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className={`rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden my-auto border ${cardBg}`}>
-            {/* Header Modal Detail */}
-            <div className={`px-6 py-4 flex items-center justify-between gap-4 shrink-0 ${isSoft ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100" : "bg-slate-900 text-white"}`}>
-              <div className="min-w-0">
-                <h3 className="font-extrabold text-lg truncate">{selectedProject.title}</h3>
-                <span className={`text-xs ${isSoft ? "text-slate-400" : "text-slate-300"}`}>
-                  {userRole === "super_admin" && (
-                    <>Dibuat oleh: {selectedProject.createdBy} &bull; </>
-                  )}
-                  {new Date(selectedProject.date).toLocaleDateString("id-ID", { dateStyle: "long" })}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {(userRole === "admin" || userRole === "super_admin") && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={(e) => handleOpenReportModal(selectedProject, e)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-500 hover:bg-indigo-600 text-white shadow-sm transition"
-                      title="Buat Laporan Teks dari Project ini"
-                    >
-                      <FileText size={14} />
-                      <span>Laporan</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        const projToEdit = selectedProject;
-                        setSelectedProject(null);
-                        handleOpenEditProject(projToEdit, e);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-sm transition"
-                      title="Edit Project ini"
-                    >
-                      <Edit size={14} />
-                      <span>Edit</span>
-                    </button>
-                  </>
-                )}
-
+                <h3 className="font-extrabold text-lg flex items-center gap-2">
+                  <Package size={20} className={isSoft ? "text-indigo-400" : "text-[#ffdead]"} />
+                  {editingProjectId ? "Edit Project QC" : "New Project QC"}
+                </h3>
                 <button
                   type="button"
-                  onClick={() => setSelectedProject(null)}
-                  className={`p-1.5 rounded-lg transition ${isSoft ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-400 hover:text-white hover:bg-white/10"}`}
-                  title="Tutup"
+                  disabled={isSaving}
+                  onClick={handleCloseCreateModal}
+                  className="text-slate-300 hover:text-white disabled:opacity-40 p-1 rounded-lg transition"
                 >
                   <X size={20} />
                 </button>
               </div>
-            </div>
 
-            {/* Body Modal Detail */}
-            <div className="p-6 overflow-y-auto space-y-6 flex-1">
-              <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl border ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                <div>
-                  <span className={`text-xs block mb-1 font-semibold ${mutedText}`}>Status Project:</span>
-                  <span
-                    className={`text-sm font-extrabold px-3 py-1 rounded-full inline-block ${
-                      selectedProject.status === "Done Payment"
-                        ? isSoft
-                          ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                          : "bg-emerald-100 text-emerald-800"
-                        : isSoft
-                        ? "bg-amber-950 text-amber-300 border border-amber-800"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
-                    {selectedProject.status}
-                  </span>
+              <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
+                <div className={`p-4 rounded-2xl border space-y-4 ${subBg}`}>
+                  <h4 className={`font-bold text-sm ${textColor}`}>Status & Pengiriman Project</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Status Project</label>
+                      <select
+                        value={projectStatus}
+                        onChange={(e) => setProjectStatus(e.target.value)}
+                        disabled={isSaving}
+                        className={`w-full border rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 ${
+                          isSoft
+                            ? "bg-[#222834] border-slate-600 text-slate-100 focus:ring-indigo-500"
+                            : "bg-white border-[#232323]/25 text-[#000e13] focus:ring-[#232323]"
+                        }`}
+                      >
+                        <option value="Proses Pengiriman Menuju User">Proses Pengiriman Menuju User</option>
+                        <option value="Done Payment">Done Payment</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>
+                        Upload Resi Paket {projectStatus.includes("Pengiriman") && <span className={`font-bold ${textColor}`}>(Opsional)</span>}
+                      </label>
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <label
+                          className={`cursor-pointer border px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition shadow-2xs ${
+                            isSoft
+                              ? "bg-[#222834] border-slate-600 text-slate-200 hover:border-indigo-500"
+                              : "bg-[#f4f0e8] border-[#232323]/25 text-[#000e13] hover:bg-white"
+                          }`}
+                        >
+                          <Upload size={14} /> Pilih Foto Resi
+                          <input type="file" accept="image/*" disabled={isSaving} onChange={handleReceiptUpload} className="hidden" />
+                        </label>
+                        {receiptPhoto && (
+                          <span className="text-xs text-[#3d6342] font-bold flex items-center gap-1">
+                            <CheckCircle size={14} /> Resi Terlampir
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {receiptPhoto && (
+                    <div className="mt-2 flex items-center gap-3 flex-wrap">
+                      <div className="relative w-32 h-20 rounded-xl overflow-hidden border border-[#232323]/25">
+                        <img src={receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => setReceiptPhoto("")}
+                          className="absolute top-1 right-1 bg-[#993c36] text-white p-1 rounded-full text-xs shadow"
+                          title="Hapus foto resi"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() =>
+                          setAnnotatorTarget({
+                            type: "receipt",
+                            src: receiptPhoto,
+                            title: "Tandai / Coret Foto Resi",
+                          })
+                        }
+                        className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-xs transition ${primaryBtn}`}
+                      >
+                        <PenTool size={13} />
+                        <span>Tandai / Coret</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {selectedProject.receiptPhoto && (
-                  <div>
-                    <span className={`text-xs block mb-1 font-semibold ${mutedText}`}>Foto Resi:</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleOpenImagePreview(
-                          selectedProject.receiptPhoto,
-                          `${selectedProject.title} — Foto Resi`
-                        )
-                      }
-                      className={`block w-24 h-16 rounded-lg overflow-hidden border hover:opacity-90 transition cursor-zoom-in ${isSoft ? "border-slate-700" : "border-slate-300"}`}
-                      title="Klik untuk perbesar foto resi"
-                    >
-                      <img src={selectedProject.receiptPhoto} alt="Resi" className="w-full h-full object-cover" />
-                    </button>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className={`font-bold text-sm ${textColor}`}>Dokumentasi Hasil QC ({qcItems.length} Pcs)</h4>
                   </div>
-                )}
-              </div>
 
-              <div className="space-y-4">
-                <h4 className={`font-bold text-sm ${textColor}`}>Daftar Item QC ({selectedProject.items.length} Pcs)</h4>
+                  {qcItems.map((item, index) => (
+                    <div
+                      key={index}
+                      className={`border rounded-2xl p-4 sm:p-5 relative space-y-4 shadow-xs ${
+                        isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-white/80 border-[#232323]/20"
+                      }`}
+                    >
+                      <div className={`flex items-center justify-between border-b pb-3 ${isSoft ? "border-slate-700" : "border-[#232323]/15"}`}>
+                        <span className={`font-black text-xs px-3 py-1 rounded-full ${primaryBtn}`}>
+                          #{item.id}
+                        </span>
+                        {qcItems.length > 1 && (
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => handleRemoveItem(index)}
+                            className="text-[#666666] hover:text-[#993c36] p-1.5 rounded-lg transition"
+                            title="Hapus Item"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
+                      </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {selectedProject.items.map((item, idx) => {
-                    const resolvedType = deriveTypeFromJobs(item.jobs, item.typeItem || "AE");
-                    return (
-                      <div key={idx} className={`border rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start shadow-2xs ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-50 border-slate-200"}`}>
-                        <div
-                          onClick={() =>
-                            item.photo &&
-                            handleOpenImagePreview(
-                              item.photo,
-                              `${selectedProject.title} — Item #${item.id}`
-                            )
-                          }
-                          className={`w-full sm:w-28 h-28 rounded-xl overflow-hidden relative shrink-0 border group ${
-                            item.photo ? "cursor-zoom-in" : ""
-                          } ${isSoft ? "bg-slate-800 border-slate-700" : "bg-slate-200 border-slate-300"}`}
-                          title={item.photo ? "Klik untuk perbesar gambar" : undefined}
-                        >
-                          {item.photo ? (
-                            <>
-                              <img src={item.photo} alt={`Item ${item.id}`} className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105" />
-                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition flex items-center justify-center opacity-0 group-hover:opacity-100">
-                                <ZoomIn size={20} className="text-white drop-shadow" />
-                              </div>
-                            </>
-                          ) : (
-                            <div className={`w-full h-full flex items-center justify-center text-xs ${mutedText}`}>No Photo</div>
-                          )}
-                          <span className="absolute bottom-1 left-1 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
-                            #{item.id}
-                          </span>
-                        </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        {/* Kolom 1: Foto Dokumentasi */}
+                        <div className="flex flex-col gap-2">
+                          <label className={`text-xs font-bold ${textColor}`}>Foto Dokumentasi *</label>
+                          <div
+                            className={`aspect-video md:aspect-square rounded-2xl border-2 border-dashed flex flex-col items-center justify-center overflow-hidden relative group ${
+                              isSoft ? "bg-[#222834] border-slate-600" : "bg-[#e6dece]/50 border-[#232323]/25"
+                            }`}
+                          >
+                            {item.photo ? (
+                              <img src={item.photo} alt={`Preview ${index}`} className="w-full h-full object-cover" />
+                            ) : (
+                              <label className="cursor-pointer flex flex-col items-center justify-center p-4 text-center w-full h-full hover:opacity-80 transition">
+                                <Camera size={28} className="text-[#666666] mb-1" />
+                                <span className={`text-xs font-bold ${textColor}`}>Ambil / Upload Foto</span>
+                                <span className={`text-[10px] ${mutedText}`}>Galeri atau Kamera</span>
+                                <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
+                              </label>
+                            )}
+                          </div>
 
-                        <div className="flex-1 space-y-2 w-full">
-                          <div className="flex items-center justify-between">
-                            <h4 className={`font-bold text-sm ${textColor}`}>Item #{item.id}</h4>
-
-                            <div className="flex flex-col items-end gap-1.5">
-                              <span
-                                className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
-                                  item.optionQC === "Good"
-                                    ? isSoft
-                                      ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                                      : "bg-emerald-100 text-emerald-800"
-                                    : isSoft
-                                    ? "bg-rose-950 text-rose-300 border border-rose-800"
-                                    : "bg-rose-100 text-rose-800"
+                          {item.photo && (
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() =>
+                                  setAnnotatorTarget({
+                                    type: "item",
+                                    index,
+                                    src: item.photo,
+                                    title: `Tandai / Coret Foto #${item.id}`,
+                                  })
+                                }
+                                className={`py-1.5 px-2 rounded-full text-[11px] font-bold flex items-center justify-center gap-1 transition shadow-2xs ${primaryBtn}`}
+                              >
+                                <PenTool size={12} /> Coret
+                              </button>
+                              <label
+                                className={`cursor-pointer py-1.5 px-2 rounded-full text-[11px] font-bold flex items-center justify-center gap-1 border transition ${
+                                  isSoft
+                                    ? "bg-[#222834] border-slate-600 text-slate-200 hover:bg-slate-700"
+                                    : "bg-[#f4f0e8] border-[#232323]/25 text-[#000e13] hover:bg-white"
                                 }`}
                               >
-                                {item.optionQC === "Good" ? <CheckCircle size={12} /> : <XCircle size={12} />}
-                                {item.optionQC}
-                              </span>
-
-                              {item.jobs && item.jobs.includes("RETURN") && (
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                    isSoft ? "bg-purple-950 text-purple-300 border border-purple-800" : "bg-purple-100 text-purple-800 border border-purple-200"
-                                  }`}
-                                >
-                                  RETURN
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                resolvedType === "BA"
-                                  ? isSoft
-                                    ? "bg-amber-950/60 text-amber-300 border-amber-800"
-                                    : "bg-amber-50 text-amber-800 border-amber-200"
-                                  : isSoft
-                                  ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
-                                  : "bg-indigo-50 text-indigo-700 border-indigo-100"
-                              }`}
-                            >
-                              Type: {resolvedType}
-                            </span>
-                          </div>
-
-                          <div className={`text-xs ${isSoft ? "text-slate-300" : "text-slate-700"}`}>
-                            <strong className={textColor}>Job:</strong>{" "}
-                            {item.jobs && item.jobs.filter((j) => j !== "RETURN").length > 0
-                              ? item.jobs.filter((j) => j !== "RETURN").join(", ")
-                              : "-"}
-                          </div>
-
-                          {item.optionQC === "Not Good" && item.ngReasons && Object.keys(item.ngReasons).length > 0 && (
-                            <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-rose-300 bg-rose-950/50 border-rose-900/60" : "text-rose-700 bg-rose-50 border-rose-200"}`}>
-                              <strong className="font-bold">Alasan Not Good:</strong>{" "}
-                              {Object.entries(item.ngReasons)
-                                .filter(([_, val]) => val)
-                                .map(([reason]) => reason)
-                                .join(", ") || "-"}
-                            </div>
-                          )}
-
-                          {item.kurangKomponen && (
-                            <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-amber-300 bg-amber-950/50 border-amber-900/60" : "text-amber-800 bg-amber-50 border-amber-200"}`}>
-                              <strong className="font-bold">Komponen Kurang:</strong> {item.kurangKomponenDetail || "Ya"}
-                            </div>
-                          )}
-
-                          {item.hasAdditionalComponent && item.additionalComponents && item.additionalComponents.length > 0 && (
-                            <div className={`text-xs p-2 rounded-xl border ${isSoft ? "text-indigo-300 bg-indigo-950/50 border-indigo-800/70" : "text-indigo-900 bg-indigo-50 border-indigo-200"}`}>
-                              <strong className="font-bold">Additional Component:</strong>{" "}
-                              {item.additionalComponents
-                                .map((ac) => `${ac.name} (${ac.qty} Pcs)`)
-                                .join(", ")}
-                            </div>
-                          )}
-
-                          {item.note && (
-                            <div className={`text-xs italic ${mutedText}`}>
-                              <strong>Note:</strong> {item.note}
+                                <Camera size={12} /> Ganti
+                                <input type="file" accept="image/*" disabled={isSaving} onChange={(e) => handlePhotoUpload(index, e)} className="hidden" />
+                              </label>
                             </div>
                           )}
                         </div>
+
+                        {/* Kolom 2: Check Job */}
+                        <div className="flex flex-col gap-2">
+                          <label className={`text-xs font-bold ${textColor}`}>Check Job (Pilih min. 1) *</label>
+                          <div className={`border rounded-2xl p-3 space-y-2 max-h-48 overflow-y-auto ${subBg}`}>
+                            {jobList.map((job) => (
+                              <label key={job} className={`flex items-center gap-2 text-xs font-medium cursor-pointer ${textColor}`}>
+                                <input
+                                  type="checkbox"
+                                  disabled={isSaving}
+                                  checked={Boolean(item.jobs && item.jobs.includes(job))}
+                                  onChange={() => handleJobToggle(index, job)}
+                                  className="rounded text-[#000e13] focus:ring-[#232323] w-4 h-4"
+                                />
+                                {job}
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Kolom 3: Option QC, Alasan Not Good, Komponen Kurang, Additional Component */}
+                        <div className="flex flex-col gap-3">
+                          <div className="flex flex-col gap-1.5">
+                            <label className={`text-xs font-bold ${textColor}`}>Option QC *</label>
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleItemChange(index, "optionQC", "Good")}
+                                className={`py-2 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 border transition ${
+                                  item.optionQC === "Good"
+                                    ? isSoft
+                                      ? "bg-emerald-600 text-white border-emerald-500"
+                                      : "bg-[#e1e9dc] text-[#3d6342] border-[#b9ccb0] shadow-xs"
+                                    : isSoft
+                                    ? "bg-[#222834] text-slate-300 border-slate-700"
+                                    : "bg-[#f4f0e8] text-[#666666] border-[#232323]/20"
+                                }`}
+                              >
+                                <CheckCircle size={14} /> Good
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleItemChange(index, "optionQC", "Not Good")}
+                                className={`py-2 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 border transition ${
+                                  item.optionQC === "Not Good"
+                                    ? isSoft
+                                      ? "bg-rose-600 text-white border-rose-500"
+                                      : "bg-[#f3dcd8] text-[#993c36] border-[#dfbbb5] shadow-xs"
+                                    : isSoft
+                                    ? "bg-[#222834] text-slate-300 border-slate-700"
+                                    : "bg-[#f4f0e8] text-[#666666] border-[#232323]/20"
+                                }`}
+                              >
+                                <XCircle size={14} /> Not Good
+                              </button>
+                            </div>
+                          </div>
+
+                          {item.optionQC === "Not Good" && (
+                            <div className={`border rounded-2xl p-3 space-y-2 ${isSoft ? "bg-rose-950/40 border-rose-800" : "bg-[#f3dcd8] border-[#dfbbb5]"}`}>
+                              <span className={`text-[11px] font-bold block ${isSoft ? "text-rose-300" : "text-[#993c36]"}`}>Alasan Not Good:</span>
+                              {ngReasonList.map((reason) => {
+                                const isChecked = Boolean(item.ngReasons?.[reason]);
+                                return (
+                                  <div key={reason} className="space-y-1">
+                                    <label className={`flex items-center gap-2 text-xs font-medium cursor-pointer ${isSoft ? "text-rose-200" : "text-[#993c36]"}`}>
+                                      <input
+                                        type="checkbox"
+                                        disabled={isSaving}
+                                        checked={isChecked}
+                                        onChange={(e) => {
+                                          const checked = e.target.checked;
+                                          handleItemChange(index, "ngReasons", {
+                                            ...(item.ngReasons || {}),
+                                            [reason]: checked,
+                                          });
+                                        }}
+                                        className="rounded text-[#993c36] focus:ring-[#993c36] w-4 h-4"
+                                      />
+                                      {reason}
+                                    </label>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <div className={`border rounded-2xl p-3 space-y-2 ${isSoft ? "bg-amber-950/40 border-amber-800" : "bg-[#ffdead]/40 border-[#232323]/20"}`}>
+                            <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${isSoft ? "text-amber-300" : "text-[#000e13]"}`}>
+                              <input
+                                type="checkbox"
+                                disabled={isSaving}
+                                checked={Boolean(item.kurangKomponen)}
+                                onChange={(e) => handleItemChange(index, "kurangKomponen", e.target.checked)}
+                                className="rounded text-[#232323] focus:ring-[#232323] w-4 h-4"
+                              />
+                              Komponen Kurang (Universal)
+                            </label>
+                            {item.kurangKomponen && (
+                              <input
+                                type="text"
+                                disabled={isSaving}
+                                placeholder="Detail komponen yang kurang..."
+                                value={item.kurangKomponenDetail || ""}
+                                onChange={(e) => handleItemChange(index, "kurangKomponenDetail", e.target.value)}
+                                className={`w-full border rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 ${
+                                  isSoft ? "bg-[#222834] border-amber-700 text-slate-100" : "bg-white border-[#232323]/25 text-[#000e13]"
+                                }`}
+                              />
+                            )}
+                          </div>
+
+                          <div className={`border rounded-2xl p-3 space-y-2.5 ${subBg}`}>
+                            <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${textColor}`}>
+                              <input
+                                type="checkbox"
+                                disabled={isSaving}
+                                checked={Boolean(item.hasAdditionalComponent)}
+                                onChange={(e) => handleToggleAdditionalComponent(index, e.target.checked)}
+                                className="rounded text-[#232323] focus:ring-[#232323] w-4 h-4"
+                              />
+                              Additional Component
+                            </label>
+
+                            {item.hasAdditionalComponent && (
+                              <div className="space-y-2 pt-1">
+                                {(item.additionalComponents || []).map((addComp, addIdx) => (
+                                  <div key={addIdx} className="flex items-center gap-1.5">
+                                    <select
+                                      disabled={isSaving}
+                                      value={addComp.stockId}
+                                      onChange={(e) => handleSelectAdditionalStock(index, addIdx, e.target.value)}
+                                      className={`flex-1 min-w-0 border rounded-lg px-2 py-1.5 text-[11px] font-semibold focus:outline-none ${
+                                        isSoft
+                                          ? "bg-[#222834] border-indigo-700 text-slate-100"
+                                          : "bg-white border-[#232323]/25 text-[#000e13]"
+                                      }`}
+                                    >
+                                      <option value="">-- Pilih Komponen --</option>
+                                      {availableComponents.map((comp) => (
+                                        <option key={comp.id} value={comp.id}>
+                                          {comp.name} (Stok: {comp.quantity})
+                                        </option>
+                                      ))}
+                                    </select>
+
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      disabled={isSaving}
+                                      value={addComp.qty}
+                                      onChange={(e) =>
+                                        handleChangeAdditionalQty(index, addIdx, parseInt(e.target.value, 10))
+                                      }
+                                      className={`w-14 border rounded-lg px-1.5 py-1.5 text-[11px] font-bold text-center focus:outline-none ${
+                                        isSoft
+                                          ? "bg-[#222834] border-indigo-700 text-slate-100"
+                                          : "bg-white border-[#232323]/25 text-[#000e13]"
+                                      }`}
+                                      title="Jumlah terpakai (Pcs)"
+                                    />
+
+                                    {(item.additionalComponents || []).length > 1 && (
+                                      <button
+                                        type="button"
+                                        disabled={isSaving}
+                                        onClick={() => handleRemoveAdditionalRow(index, addIdx)}
+                                        className="p-1 text-[#666666] hover:text-[#993c36] rounded transition shrink-0"
+                                        title="Hapus komponen ini"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+
+                                <button
+                                  type="button"
+                                  disabled={isSaving}
+                                  onClick={() => handleAddAdditionalRow(index)}
+                                  className={`w-full py-1.5 border border-dashed rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                                    isSoft
+                                      ? "border-indigo-700 text-indigo-300 hover:bg-indigo-900/40"
+                                      : "border-[#232323]/30 text-[#000e13] bg-[#f4f0e8] hover:bg-white"
+                                  }`}
+                                >
+                                  <Plus size={12} /> Tambah Komponen
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    );
-                  })}
+
+                      <div>
+                        <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Note (Opsional)</label>
+                        <input
+                          type="text"
+                          disabled={isSaving}
+                          placeholder="Catatan tambahan untuk item ini..."
+                          value={item.note}
+                          onChange={(e) => handleItemChange(index, "note", e.target.value)}
+                          className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 ${
+                            isSoft
+                              ? "bg-[#222834] border-slate-600 text-slate-100 focus:ring-indigo-500"
+                              : "bg-[#f4f0e8] border-[#232323]/25 text-[#000e13] focus:ring-[#232323]"
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={handleAddItem}
+                      className={`w-full py-3 border-2 border-dashed rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition shadow-2xs disabled:opacity-50 ${
+                        isSoft
+                          ? "bg-[#222834] hover:bg-[#2a3245] text-indigo-300 border-slate-600"
+                          : "bg-[#ffdead]/40 hover:bg-[#ffdead]/70 text-[#000e13] border-[#232323]/30"
+                      }`}
+                    >
+                      <Plus size={16} /> Tambah Item QC (+)
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Footer Modal Detail: Ringkasan Total, Good, Not Good + Tombol Tutup */}
-            <div className={`px-6 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 shrink-0 ${isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-slate-100 border-slate-200"}`}>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className={`px-3 py-1.5 rounded-xl font-bold border flex items-center gap-1.5 ${
-                  isSoft
-                    ? "bg-[#222834] border-slate-700 text-slate-200"
-                    : "bg-white border-slate-200 text-slate-700 shadow-2xs"
-                }`}>
-                  <Package size={13} className="text-indigo-500" />
-                  <span>Total:</span>
-                  <strong className={`font-black ${textColor}`}>{selectedProject.totalPcs}</strong>
-                </span>
-
-                <span className={`px-3 py-1.5 rounded-xl font-bold border flex items-center gap-1.5 ${
-                  isSoft
-                    ? "bg-emerald-950/50 border-emerald-800/80 text-emerald-300"
-                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
-                }`}>
-                  <CheckCircle size={13} className="text-emerald-500" />
-                  <span>Good:</span>
-                  <strong className="font-black text-emerald-500">{selectedProject.summaryGood}</strong>
-                </span>
-
-                <span className={`px-3 py-1.5 rounded-xl font-bold border flex items-center gap-1.5 ${
-                  isSoft
-                    ? "bg-rose-950/50 border-rose-800/80 text-rose-300"
-                    : "bg-rose-50 border-rose-200 text-rose-800"
-                }`}>
-                  <XCircle size={13} className="text-rose-500" />
-                  <span>Not Good:</span>
-                  <strong className="font-black text-rose-500">{selectedProject.summaryNG}</strong>
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedProject(null)}
-                className={`px-5 py-2 rounded-xl text-xs font-bold transition ml-auto ${isSoft ? "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700" : "bg-slate-800 hover:bg-slate-900 text-white"}`}
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL LAPORAN TEKS */}
-      {reportModal && (
-        <div
-          className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setReportModal(null)}
-        >
-          <div
-            className={`rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border ${cardBg}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={`px-5 py-4 flex items-center justify-between border-b ${isSoft ? "bg-[#1a1f2c] border-slate-700 text-slate-100" : "bg-slate-900 text-white border-slate-800"}`}>
-              <div className="flex items-center gap-2 font-extrabold text-sm">
-                <FileText size={16} className="text-indigo-400" />
-                <span>Laporan Teks — {reportModal.title}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReportModal(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white transition"
-                title="Tutup"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <textarea
-                readOnly
-                value={reportModal.text}
-                rows={12}
-                className={`w-full rounded-2xl border p-4 text-xs font-mono leading-relaxed focus:outline-none resize-none ${
-                  isSoft
-                    ? "bg-[#1a1f2c] border-slate-700 text-slate-100"
-                    : "bg-slate-50 border-slate-200 text-slate-800"
+              <div
+                className={`px-6 py-4 border-t flex items-center justify-end gap-3 shrink-0 safe-bottom-nav ${
+                  isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-[#e6dece]/50 border-[#232323]/15"
                 }`}
-              />
-
-              <div className="flex items-center justify-end gap-2">
+              >
                 <button
                   type="button"
-                  onClick={() => setReportModal(null)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
-                    isSoft
-                      ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-                      : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                  disabled={isSaving}
+                  onClick={handleCloseCreateModal}
+                  className={`px-4 py-2 rounded-full text-xs font-bold transition disabled:opacity-40 ${
+                    isSoft ? "text-slate-300 hover:bg-slate-800" : "text-[#232323] hover:bg-[#f4f0e8]"
                   }`}
                 >
-                  Tutup
+                  Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={handleCopyReport}
-                  className={`px-5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition shadow-sm ${
-                    isCopied
-                      ? "bg-emerald-600 text-white"
-                      : "bg-indigo-600 hover:bg-indigo-700 text-white"
+                  disabled={isSaving}
+                  onClick={handleSaveProject}
+                  className={`px-6 py-2.5 rounded-full text-xs font-extrabold transition shadow-sm flex items-center gap-2 ${accentBtn} ${
+                    isSaving ? "opacity-75 cursor-not-allowed" : ""
                   }`}
                 >
-                  {isCopied ? (
+                  {isSaving ? (
                     <>
-                      <Check size={14} />
-                      <span>Tersalin!</span>
+                      <Loader2 size={15} className="animate-spin" />
+                      <span>Menyimpan Project...</span>
                     </>
                   ) : (
-                    <>
-                      <Copy size={14} />
-                      <span>Salin Teks</span>
-                    </>
+                    <span>Save Project</span>
                   )}
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
+
+
+      {/* MODAL DETAIL PROJECT */}
+      {selectedProject &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 pt-[72px] pb-3 sm:p-4"
+            onClick={() => setSelectedProject(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`animate-fadeIn rounded-3xl max-w-4xl w-full h-full sm:h-auto sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border ${cardBg}`}
+            >
+              {/* Header Modal */}
+              <div
+                className={`px-4 py-3.5 sm:px-6 sm:py-4 shrink-0 space-y-2 ${
+                  isSoft
+                    ? "bg-[#1a1f2c] border-b border-slate-700 text-slate-100"
+                    : "bg-[#000e13] text-[#f4f0e8]"
+                }`}
+              >
+                {/* Baris 1: Judul + Laporan + Edit + X */}
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-extrabold text-lg sm:text-xl leading-none truncate">
+                    {selectedProject.title}
+                  </h3>
+
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    {(userRole === "admin" || userRole === "super_admin") && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenReportModal(selectedProject, e)}
+                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold shadow-sm transition ${accentBtn}`}
+                          title="Buat Laporan Teks dari Project ini"
+                        >
+                          <FileText size={13} />
+                          <span>Laporan</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            const projToEdit = selectedProject;
+                            setSelectedProject(null);
+                            handleOpenEditProject(projToEdit, e);
+                          }}
+                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold shadow-sm transition border ${
+                            isSoft
+                              ? "bg-emerald-500 hover:bg-emerald-600 text-slate-950 border-emerald-500"
+                              : "bg-[#e1e9dc] hover:bg-[#d3e0cb] text-[#3d6342] border-[#b9ccb0]"
+                          }`}
+                          title="Edit Project ini"
+                        >
+                          <Edit size={13} />
+                          <span>Edit</span>
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProject(null)}
+                      className="p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/10 transition"
+                      title="Tutup"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Baris 2: Metadata lengkap (tidak terpotong) */}
+                <p
+                  className={`text-[10.5px] sm:text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug ${
+                    isSoft ? "text-slate-400" : "text-[#e6dece]/85"
+                  }`}
+                >
+                  {userRole === "super_admin" && (
+                    <>
+                      <span>Dibuat oleh: {selectedProject.createdBy}</span>
+                      <span>&bull;</span>
+                    </>
+                  )}
+                  <span className="whitespace-nowrap">
+                    {new Date(selectedProject.date).toLocaleDateString("id-ID", {
+                      dateStyle: "long",
+                    })}
+                  </span>
+                </p>
+              </div>
+
+              {/* Body Modal Wrapper (relative untuk indikator scroll) */}
+              <div className="relative flex-1 min-h-0 flex flex-col">
+                <div
+                  ref={detailScrollRef}
+                  onScroll={checkDetailScroll}
+                  className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1"
+                >
+                  <div
+                    className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl border ${subBg}`}
+                  >
+                    <div>
+                      <span className={`text-xs block mb-1.5 font-semibold ${mutedText}`}>
+                        Status Project:
+                      </span>
+                      <span
+                        className={`text-xs sm:text-sm font-extrabold px-3 py-1 rounded-full inline-block border ${
+                          selectedProject.status === "Done Payment"
+                            ? isSoft
+                              ? "bg-emerald-950 text-emerald-300 border-emerald-800"
+                              : "bg-[#e1e9dc] text-[#3d6342] border-[#b9ccb0]"
+                            : isSoft
+                            ? "bg-amber-950 text-amber-300 border-amber-800"
+                            : "bg-[#ffdead] text-[#000e13] border-[#232323]/20"
+                        }`}
+                      >
+                        {selectedProject.status}
+                      </span>
+                    </div>
+
+                    {selectedProject.receiptPhoto && (
+                      <div>
+                        <span className={`text-xs block mb-1.5 font-semibold ${mutedText}`}>
+                          Foto Resi:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenImagePreview(
+                              selectedProject.receiptPhoto,
+                              `${selectedProject.title} — Foto Resi`
+                            )
+                          }
+                          className={`block w-28 h-20 rounded-xl overflow-hidden border hover:opacity-90 transition cursor-zoom-in ${
+                            isSoft ? "border-slate-700" : "border-[#232323]/25"
+                          }`}
+                          title="Klik untuk perbesar foto resi"
+                        >
+                          <img
+                            src={selectedProject.receiptPhoto}
+                            alt="Resi"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-3.5 pb-4">
+                    <h4 className={`font-bold text-sm ${textColor}`}>
+                      Daftar Item QC ({selectedProject.items.length} Pcs)
+                    </h4>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {selectedProject.items.map((item, idx) => {
+                        const resolvedType = deriveTypeFromJobs(item.jobs, item.typeItem || "AE");
+                        return (
+                          <div
+                            key={idx}
+                            className={`border rounded-2xl p-3.5 flex flex-col sm:flex-row gap-3.5 items-start shadow-2xs ${subBg}`}
+                          >
+                            <div
+                              onClick={() =>
+                                item.photo &&
+                                handleOpenImagePreview(
+                                  item.photo,
+                                  `${selectedProject.title} — Item #${item.id}`
+                                )
+                              }
+                              className={`w-full sm:w-28 h-40 sm:h-28 rounded-xl overflow-hidden relative shrink-0 border group ${
+                                item.photo ? "cursor-zoom-in" : ""
+                              } ${isSoft ? "bg-slate-800 border-slate-700" : "bg-[#000e13] border-[#232323]/20"}`}
+                              title={item.photo ? "Klik untuk perbesar gambar" : undefined}
+                            >
+                              {item.photo ? (
+                                <>
+                                  <img
+                                    src={item.photo}
+                                    alt={`Item ${item.id}`}
+                                    className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                  />
+                                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition flex items-center justify-center opacity-0 group-hover:opacity-100">
+                                    <ZoomIn size={20} className="text-white drop-shadow" />
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-xs text-[#f4f0e8]/50">
+                                  No Photo
+                                </div>
+                              )}
+                              <span className="absolute bottom-1.5 left-1.5 bg-[#000000]/80 text-[#ffdead] text-[10px] px-2 py-0.5 rounded-full font-bold">
+                                #{item.id}
+                              </span>
+                            </div>
+
+                            <div className="flex-1 space-y-2 w-full">
+                              <div className="flex items-center justify-between gap-2">
+                                <h4 className={`font-bold text-sm ${textColor}`}>Item #{item.id}</h4>
+
+                                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 border ${
+                                      item.optionQC === "Good"
+                                        ? isSoft
+                                          ? "bg-emerald-950 text-emerald-300 border-emerald-800"
+                                          : "bg-[#e1e9dc] text-[#3d6342] border-[#b9ccb0]"
+                                        : isSoft
+                                        ? "bg-rose-950 text-rose-300 border-rose-800"
+                                        : "bg-[#f3dcd8] text-[#993c36] border-[#dfbbb5]"
+                                    }`}
+                                  >
+                                    {item.optionQC === "Good" ? (
+                                      <CheckCircle size={11} />
+                                    ) : (
+                                      <XCircle size={11} />
+                                    )}
+                                    {item.optionQC}
+                                  </span>
+
+                                  {item.jobs && item.jobs.includes("RETURN") && (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                        isSoft
+                                          ? "bg-purple-950 text-purple-300 border-purple-800"
+                                          : "bg-[#f4f0e8] text-[#000e13] border-[#232323]/25"
+                                      }`}
+                                    >
+                                      RETURN
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    resolvedType === "BA"
+                                      ? isSoft
+                                        ? "bg-amber-950/60 text-amber-300 border-amber-800"
+                                        : "bg-[#ffdead] text-[#000e13] border-[#232323]/20"
+                                      : isSoft
+                                      ? "bg-indigo-950/60 text-indigo-300 border-indigo-800"
+                                      : "bg-[#f4f0e8] text-[#000e13] border-[#232323]/20"
+                                  }`}
+                                >
+                                  Type: {resolvedType}
+                                </span>
+                              </div>
+
+                              <div className={`text-xs ${mutedText}`}>
+                                <strong className={textColor}>Job:</strong>{" "}
+                                {item.jobs && item.jobs.filter((j) => j !== "RETURN").length > 0
+                                  ? item.jobs.filter((j) => j !== "RETURN").join(", ")
+                                  : "-"}
+                              </div>
+
+                              {item.optionQC === "Not Good" &&
+                                item.ngReasons &&
+                                Object.keys(item.ngReasons).length > 0 && (
+                                  <div
+                                    className={`text-xs p-2 rounded-xl border ${
+                                      isSoft
+                                        ? "text-rose-300 bg-rose-950/50 border-rose-900/60"
+                                        : "text-[#993c36] bg-[#f3dcd8] border-[#dfbbb5]"
+                                    }`}
+                                  >
+                                    <strong className="font-bold">Alasan Not Good:</strong>{" "}
+                                    {Object.entries(item.ngReasons)
+                                      .filter(([_, val]) => val)
+                                      .map(([reason]) => reason)
+                                      .join(", ") || "-"}
+                                  </div>
+                                )}
+
+                              {item.kurangKomponen && (
+                                <div
+                                  className={`text-xs p-2 rounded-xl border ${
+                                    isSoft
+                                      ? "text-amber-300 bg-amber-950/50 border-amber-900/60"
+                                      : "text-[#000e13] bg-[#ffdead]/60 border-[#232323]/20"
+                                  }`}
+                                >
+                                  <strong className="font-bold">Komponen Kurang:</strong>{" "}
+                                  {item.kurangKomponenDetail || "Ya"}
+                                </div>
+                              )}
+
+                              {item.hasAdditionalComponent &&
+                                item.additionalComponents &&
+                                item.additionalComponents.length > 0 && (
+                                  <div
+                                    className={`text-xs p-2 rounded-xl border ${
+                                      isSoft
+                                        ? "text-indigo-300 bg-indigo-950/50 border-indigo-800/70"
+                                        : "text-[#000e13] bg-[#f4f0e8] border-[#232323]/20"
+                                    }`}
+                                  >
+                                    <strong className="font-bold">Additional Component:</strong>{" "}
+                                    {item.additionalComponents
+                                      .map((ac) => `${ac.name} (${ac.qty} Pcs)`)
+                                      .join(", ")}
+                                  </div>
+                                )}
+
+                              {item.note && (
+                                <div className={`text-xs italic ${mutedText}`}>
+                                  <strong>Note:</strong> {item.note}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Indikator Animasi Scroll ke Bawah (hilang otomatis saat mentok bawah) */}
+                {showScrollHint && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-2.5 flex justify-center z-10">
+                    <div
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-extrabold shadow-md border backdrop-blur-sm animate-bounce ${
+                        isSoft
+                          ? "bg-[#1a1f2c]/90 text-indigo-300 border-indigo-500/50"
+                          : "bg-[#000e13]/85 text-[#ffdead] border-[#ffdead]/40"
+                      }`}
+                    >
+                      <ArrowDown size={13} className="stroke-[2.5]" />
+                      <span>Scroll</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Modal: 3 Statistik Sejajar + Tombol Tutup */}
+              <div
+                className={`px-4 py-3.5 sm:px-6 border-t shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 ${
+                  isSoft ? "bg-[#1a1f2c] border-slate-700" : "bg-[#e6dece]/60 border-[#232323]/15"
+                }`}
+              >
+                <div className="grid grid-cols-3 sm:flex sm:items-center gap-2 text-[11px] sm:text-xs">
+                  <span
+                    className={`px-2.5 py-1.5 rounded-full font-bold border flex items-center justify-center gap-1 whitespace-nowrap ${
+                      isSoft
+                        ? "bg-[#222834] border-slate-700 text-slate-200"
+                        : "bg-[#f4f0e8] border-[#232323]/20 text-[#000e13]"
+                    }`}
+                  >
+                    <Package size={12} className="shrink-0 hidden sm:inline" />
+                    <span>Total:</span>
+                    <strong className="font-black">{selectedProject.totalPcs}</strong>
+                  </span>
+
+                  <span
+                    className={`px-2.5 py-1.5 rounded-full font-bold border flex items-center justify-center gap-1 whitespace-nowrap ${
+                      isSoft
+                        ? "bg-emerald-950/50 border-emerald-800/80 text-emerald-300"
+                        : "bg-[#e1e9dc] border-[#b9ccb0] text-[#3d6342]"
+                    }`}
+                  >
+                    <CheckCircle size={12} className="shrink-0 hidden sm:inline" />
+                    <span>Good:</span>
+                    <strong className="font-black">{selectedProject.summaryGood}</strong>
+                  </span>
+
+                  <span
+                    className={`px-2.5 py-1.5 rounded-full font-bold border flex items-center justify-center gap-1 whitespace-nowrap ${
+                      isSoft
+                        ? "bg-rose-950/50 border-rose-800/80 text-rose-300"
+                        : "bg-[#f3dcd8] border-[#dfbbb5] text-[#993c36]"
+                    }`}
+                  >
+                    <XCircle size={12} className="shrink-0 hidden sm:inline" />
+                    <span>NG:</span>
+                    <strong className="font-black">{selectedProject.summaryNG}</strong>
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedProject(null)}
+                  className={`w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-full text-xs font-extrabold transition ${primaryBtn}`}
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+
+
+
+      {/* MODAL LAPORAN TEKS */}
+      {reportModal &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setReportModal(null)}
+          >
+            <div
+              className={`rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border ${cardBg}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                className={`px-5 py-4 flex items-center justify-between border-b ${
+                  isSoft
+                    ? "bg-[#1a1f2c] border-slate-700 text-slate-100"
+                    : "bg-[#000e13] text-[#f4f0e8] border-[#000e13]"
+                }`}
+              >
+                <div className="flex items-center gap-2 font-extrabold text-sm">
+                  <FileText size={16} className={isSoft ? "text-indigo-400" : "text-[#ffdead]"} />
+                  <span>Laporan Teks — {reportModal.title}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReportModal(null)}
+                  className="p-1 rounded-lg text-slate-300 hover:text-white transition"
+                  title="Tutup"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <textarea
+                  readOnly
+                  value={reportModal.text}
+                  rows={12}
+                  className={`w-full rounded-2xl border p-4 text-xs font-mono leading-relaxed focus:outline-none resize-none ${subBg} ${textColor}`}
+                />
+
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReportModal(null)}
+                    className={`px-4 py-2 rounded-full text-xs font-bold border transition ${
+                      isSoft
+                        ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+                        : "bg-[#e6dece] hover:bg-[#dad0bc] text-[#000e13] border-[#232323]/20"
+                    }`}
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyReport}
+                    className={`px-5 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 transition shadow-xs border ${
+                      isCopied
+                        ? isSoft
+                          ? "bg-emerald-600 text-white border-emerald-500"
+                          : "bg-[#e1e9dc] text-[#3d6342] border-[#b9ccb0]"
+                        : accentBtn
+                    }`}
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check size={14} />
+                        <span>Tersalin!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={14} />
+                        <span>Salin Teks</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
 
       {/* MODAL PREVIEW GAMBAR FULL SIZE & ZOOM */}
-      {previewImage && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/90 backdrop-blur-xs flex flex-col"
-          onClick={handleCloseImagePreview}
-        >
-          {/* Top Bar */}
+      {previewImage &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            className="flex items-center justify-between px-4 sm:px-6 py-3 bg-black/60 border-b border-white/10 text-white shrink-0"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-xs flex flex-col"
+            onClick={handleCloseImagePreview}
           >
-            <div className="text-sm font-bold truncate pr-4">
-              {previewImage.title}
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleZoomOut}
-                disabled={zoomScale <= 1}
-                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
-                title="Perkecil"
-              >
-                <ZoomOut size={16} />
-              </button>
-              <span className="text-xs font-mono font-bold w-12 text-center select-none">
-                {Math.round(zoomScale * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={handleZoomIn}
-                disabled={zoomScale >= 4}
-                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
-                title="Perbesar"
-              >
-                <ZoomIn size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={handleResetZoom}
-                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition"
-                title="Reset Zoom"
-              >
-                <RotateCcw size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={handleCloseImagePreview}
-                className="p-2 rounded-lg bg-rose-600/80 hover:bg-rose-600 transition ml-1"
-                title="Tutup"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          </div>
-
-          {/* Area Gambar */}
-          <div
-            className={`flex-1 overflow-hidden flex items-center justify-center p-4 select-none ${
-              zoomScale > 1 ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
-            }`}
-            onWheel={handleWheelZoom}
-            onMouseDown={handleMouseDownPan}
-            onMouseMove={handleMouseMovePan}
-            onMouseUp={handleMouseUpPan}
-            onMouseLeave={handleMouseUpPan}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              if (zoomScale > 1) handleResetZoom();
-              else setZoomScale(2);
-            }}
-          >
-            <img
-              src={previewImage.src}
-              alt={previewImage.title}
-              draggable={false}
+            <div
+              className="flex items-center justify-between px-4 sm:px-6 py-3 bg-black/60 border-b border-white/10 text-white shrink-0"
               onClick={(e) => e.stopPropagation()}
-              style={{
-                transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoomScale})`,
-                transition: isDragging ? "none" : "transform 0.15s ease-out",
-              }}
-              className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
-            />
-          </div>
+            >
+              <div className="text-sm font-bold truncate pr-4">
+                {previewImage.title}
+              </div>
 
-          <div className="text-center text-[11px] text-white/60 pb-3 select-none pointer-events-none">
-            Scroll atau klik tombol +/- untuk zoom &bull; Klik ganda untuk zoom cepat &bull; Geser saat di-zoom
-          </div>
-        </div>
-      )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleZoomOut}
+                  disabled={zoomScale <= 1}
+                  className="p-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
+                  title="Perkecil"
+                >
+                  <ZoomOut size={16} />
+                </button>
+                <span className="text-xs font-mono font-bold w-12 text-center select-none">
+                  {Math.round(zoomScale * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={handleZoomIn}
+                  disabled={zoomScale >= 4}
+                  className="p-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 transition"
+                  title="Perbesar"
+                >
+                  <ZoomIn size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetZoom}
+                  className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition"
+                  title="Reset Zoom"
+                >
+                  <RotateCcw size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseImagePreview}
+                  className="p-2 rounded-lg bg-[#993c36] hover:bg-[#82322d] transition ml-1"
+                  title="Tutup"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={`flex-1 overflow-hidden flex items-center justify-center p-4 select-none ${
+                zoomScale > 1 ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"
+              }`}
+              onWheel={handleWheelZoom}
+              onMouseDown={handleMouseDownPan}
+              onMouseMove={handleMouseMovePan}
+              onMouseUp={handleMouseUpPan}
+              onMouseLeave={handleMouseUpPan}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (zoomScale > 1) handleResetZoom();
+                else setZoomScale(2);
+              }}
+            >
+              <img
+                src={previewImage.src}
+                alt={previewImage.title}
+                draggable={false}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoomScale})`,
+                  transition: isDragging ? "none" : "transform 0.15s ease-out",
+                }}
+                className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+              />
+            </div>
+
+            <div className="text-center text-[11px] text-white/60 pb-3 select-none pointer-events-none">
+              Scroll atau klik tombol +/- untuk zoom &bull; Klik ganda untuk zoom cepat &bull; Geser saat di-zoom
+            </div>
+          </div>,
+          document.body
+        )}
+
 
       {/* MODAL ANOTASI / CORET FOTO */}
       <PhotoAnnotatorModal
